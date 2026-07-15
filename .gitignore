@@ -1,0 +1,21 @@
+# Python caches and test outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local environments and editor state
+.conda/
+.venv/
+.env
+.vscode/
+.idea/
+
+# Streamlit local secrets
+.streamlit/secrets.toml
+
+# Generated artifacts and temporary design files
+output/
+tmp/
+.superpowers/
