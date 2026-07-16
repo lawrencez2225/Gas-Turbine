@@ -1,6 +1,7 @@
 # Python caches and test outputs
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .coverage
 htmlcov/
@@ -19,3 +20,4 @@ htmlcov/
 output/
 tmp/
 .superpowers/
+docs/superpowers/plans/

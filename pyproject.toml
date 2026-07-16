@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gas-turbine-cycle"
+version = "0.1.0"
+description = "Variable-property Brayton-cycle research dashboard"
+requires-python = ">=3.12,<3.13"
+
+[project.scripts]
+gtcycle = "gas_turbine_cycle.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
