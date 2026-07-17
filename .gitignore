@@ -9,6 +9,7 @@ htmlcov/
 # Local environments and editor state
 .conda/
 .venv/
+.worktrees/
 .env
 .vscode/
 .idea/
