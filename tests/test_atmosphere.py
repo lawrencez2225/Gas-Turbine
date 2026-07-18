@@ -66,6 +66,22 @@ def test_manual_atmosphere_rejects_invalid_inputs(
         )
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("field", ["temperature", "pressure"])
+def test_manual_atmosphere_rejects_nonfinite_inputs(
+    field: str, value: float
+) -> None:
+    temperature_k = value if field == "temperature" else 288.15
+    pressure_pa = value if field == "pressure" else 101_325.0
+
+    with pytest.raises(ValueError, match="positive"):
+        manual_atmosphere(
+            altitude_m=0.0,
+            temperature_k=temperature_k,
+            pressure_pa=pressure_pa,
+        )
+
+
 def test_resolve_ambient_uses_isa_mode() -> None:
     ambient = resolve_ambient(TurbofanInputs(altitude_m=5_000.0))
 

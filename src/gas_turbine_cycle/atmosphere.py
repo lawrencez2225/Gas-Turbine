@@ -1,6 +1,6 @@
 """ISA and manually specified ambient flight conditions."""
 
-from math import exp, sqrt
+from math import exp, isfinite, sqrt
 
 from .turbofan_models import AmbientState, TurbofanInputs
 
@@ -31,7 +31,12 @@ def manual_atmosphere(
 
     if not 0.0 <= altitude_m <= 15_000.0:
         raise ValueError("altitude must be within 0-15000 m")
-    if temperature_k <= 0.0 or pressure_pa <= 0.0:
+    if (
+        not isfinite(temperature_k)
+        or not isfinite(pressure_pa)
+        or temperature_k <= 0.0
+        or pressure_pa <= 0.0
+    ):
         raise ValueError("manual temperature and pressure must be positive")
     density = pressure_pa / (287.05287 * temperature_k)
     sound = sqrt(1.4 * 287.05287 * temperature_k)
