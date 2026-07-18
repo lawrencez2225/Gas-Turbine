@@ -20,5 +20,6 @@ htmlcov/
 # Generated artifacts and temporary design files
 output/
 tmp/
+.local/mechanisms/
 .superpowers/
 docs/superpowers/plans/
