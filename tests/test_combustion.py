@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+from math import isfinite
+
 import cantera as ct
 import pytest
 
 from gas_turbine_cycle.combustion import (
     CanteraCombustionBackend,
     create_default_combustion_backend,
+    primary_air_fraction,
+    solve_finite_rate,
+    species_reporting,
 )
-from gas_turbine_cycle.mechanisms import resolve_mechanism
+from gas_turbine_cycle.mechanisms import (
+    MechanismMissingError,
+    MechanismSpec,
+    resolve_mechanism,
+)
 
 from turbofan_fakes import ConstantIdealGasBackend
 
@@ -172,3 +182,207 @@ def test_backend_does_not_expose_its_mutable_cantera_solution():
 
     assert not hasattr(first, "gas")
     assert not hasattr(second, "gas")
+
+
+@pytest.fixture(scope="module")
+def gri30_mechanism() -> MechanismSpec:
+    return MechanismSpec(
+        key="gri30-methane",
+        input_file="gri30.yaml",
+        phase_name=None,
+        fuel_species="CH4",
+        oxygen_species="O2",
+        nitrogen_species="N2",
+        supports_nox=True,
+        expected_species=53,
+        expected_reactions=325,
+    )
+
+
+def equilibrium_result(
+    backend: CanteraCombustionBackend,
+    inlet,
+    *,
+    fuel_lhv_j_per_kg: float,
+):
+    result = backend.solve_equilibrium(
+        inlet,
+        outlet_pressure_pa=1_995_000.0,
+        target_temperature_k=1700.0,
+        fuel_temperature_k=300.0,
+        combustion_efficiency=0.99,
+        fuel_lhv_j_per_kg=fuel_lhv_j_per_kg,
+    )
+    assert result.valid, result.issues
+    return result
+
+
+def test_primary_air_fraction_uses_local_phi() -> None:
+    assert primary_air_fraction(0.025, 0.8, 0.068) == pytest.approx(
+        0.025 / (0.8 * 0.068)
+    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        (0.0, 0.8, 0.068),
+        (0.08, 0.8, 0.068),
+        (float("nan"), 0.8, 0.068),
+    ],
+)
+def test_primary_air_fraction_rejects_invalid_fraction(args) -> None:
+    with pytest.raises(ValueError, match="primary-zone air fraction"):
+        primary_air_fraction(*args)
+
+
+def test_concentration_and_emission_units() -> None:
+    wet, dry, ei = species_reporting(
+        mole_fractions={"CO": 2e-4, "H2O": 0.1},
+        mass_fractions={"CO": 1e-4},
+        overall_far=0.025,
+    )
+    assert wet["CO"] == pytest.approx(200.0)
+    assert dry["CO"] == pytest.approx(200.0 / 0.9)
+    assert ei["CO"] == pytest.approx(
+        1000.0 * 1e-4 * 1.025 / 0.025
+    )
+
+
+def test_finite_rate_gri30_returns_valid_2_ms_point(
+    monkeypatch,
+    gri30_mechanism: MechanismSpec,
+    inlet,
+) -> None:
+    backend = CanteraCombustionBackend(gri30_mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=50.0e6,
+    )
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.resolve_mechanism",
+        lambda _choice: gri30_mechanism,
+    )
+
+    result = solve_finite_rate(
+        equilibrium,
+        inlet_air=inlet,
+        local_equivalence_ratio=0.8,
+        residence_times_s=(2.0e-3,),
+    )
+
+    assert not result.issues
+    assert result.supports_nox
+    assert len(result.points) == 1
+    point = result.points[0]
+    assert not point.issues
+    assert point.residence_time_s == pytest.approx(2.0e-3)
+    assert 0.0 < point.primary_air_fraction <= 1.0
+    assert (
+        inlet.temperature_k
+        < point.diluted_temperature_k
+        < point.primary_temperature_k
+    )
+    assert all(
+        isfinite(value)
+        for value in (
+            point.primary_temperature_k,
+            point.diluted_temperature_k,
+            point.heat_release_rate_w_per_m3,
+        )
+    )
+    assert len(point.reaction_heat_contributions_w_per_m3) <= 10
+    assert {"NOx", "N2O"} <= dict(point.wet_ppm).keys()
+    assert isinstance(result.points, tuple)
+    with pytest.raises(FrozenInstanceError):
+        point.primary_temperature_k = 0.0
+
+
+@pytest.mark.parametrize(
+    "local_phi",
+    [0.49, 1.21, float("nan")],
+)
+def test_finite_rate_rejects_invalid_local_phi(
+    monkeypatch,
+    gri30_mechanism: MechanismSpec,
+    inlet,
+    local_phi: float,
+) -> None:
+    backend = CanteraCombustionBackend(gri30_mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=50.0e6,
+    )
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.resolve_mechanism",
+        lambda _choice: gri30_mechanism,
+    )
+
+    with pytest.raises(ValueError, match="local equivalence ratio"):
+        solve_finite_rate(
+            equilibrium,
+            inlet_air=inlet,
+            local_equivalence_ratio=local_phi,
+            residence_times_s=(2.0e-3,),
+        )
+
+
+@pytest.mark.parametrize(
+    "residence_time_s",
+    [9.9e-5, 5.01e-2, float("inf")],
+)
+def test_finite_rate_rejects_invalid_residence_time(
+    monkeypatch,
+    gri30_mechanism: MechanismSpec,
+    inlet,
+    residence_time_s: float,
+) -> None:
+    backend = CanteraCombustionBackend(gri30_mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=50.0e6,
+    )
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.resolve_mechanism",
+        lambda _choice: gri30_mechanism,
+    )
+
+    with pytest.raises(ValueError, match="residence time"):
+        solve_finite_rate(
+            equilibrium,
+            inlet_air=inlet,
+            local_equivalence_ratio=0.8,
+            residence_times_s=(residence_time_s,),
+        )
+
+
+def test_finite_rate_hychem_preserves_residence_time_order(
+    inlet,
+) -> None:
+    try:
+        mechanism = resolve_mechanism("hychem-a2-nox")
+    except MechanismMissingError:
+        pytest.skip("optional HyChem mechanism is not installed")
+    backend = CanteraCombustionBackend(mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=43.1e6,
+    )
+    residence_times = (3.0e-3, 1.0e-3)
+
+    result = solve_finite_rate(
+        equilibrium,
+        inlet_air=inlet,
+        local_equivalence_ratio=0.8,
+        residence_times_s=residence_times,
+    )
+
+    assert result.supports_nox
+    assert tuple(
+        point.residence_time_s for point in result.points
+    ) == residence_times
+    assert all(not point.issues for point in result.points)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import isfinite
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Literal, Mapping, Sequence
 
 import cantera as ct
 
@@ -12,6 +12,8 @@ from .mechanisms import MechanismMissingError, MechanismSpec, resolve_mechanism
 from .turbofan_models import (
     CombustionResult,
     Composition,
+    FiniteRatePoint,
+    FiniteRateResult,
     FlowStation,
     StationKind,
 )
@@ -21,6 +23,14 @@ FAR_MIN = 1e-6
 FAR_MAX = 0.12
 FAR_TEMPERATURE_TOLERANCE_K = 0.05
 FAR_MAX_ITERATIONS = 80
+LOCAL_PHI_MIN = 0.5
+LOCAL_PHI_MAX = 1.2
+RESIDENCE_TIME_MIN_S = 1.0e-4
+RESIDENCE_TIME_MAX_S = 5.0e-2
+FINITE_RATE_DISCLAIMER = (
+    "Idealized perfectly stirred primary zone followed by adiabatic dilution; "
+    "results are mechanism- and residence-time-sensitive."
+)
 
 
 def composition_tuple(
@@ -33,6 +43,330 @@ def composition_tuple(
         (name, float(value))
         for name, value in zip(names, fractions, strict=True)
         if value >= cutoff
+    )
+
+
+def primary_air_fraction(
+    overall_far: float,
+    local_equivalence_ratio: float,
+    stoich_far: float,
+) -> float:
+    """Return the core-air fraction assigned to the primary reaction zone."""
+    try:
+        fraction = overall_far / (local_equivalence_ratio * stoich_far)
+    except ZeroDivisionError as exc:
+        raise ValueError(
+            "primary-zone air fraction is outside (0, 1]"
+        ) from exc
+    if not isfinite(fraction) or not 0.0 < fraction <= 1.0:
+        raise ValueError("primary-zone air fraction is outside (0, 1]")
+    return fraction
+
+
+def species_reporting(
+    *,
+    mole_fractions: Mapping[str, float],
+    mass_fractions: Mapping[str, float],
+    overall_far: float,
+) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    """Convert fractions to wet/dry ppm and g/kg-fuel emission indices."""
+    if not isfinite(overall_far) or overall_far <= 0.0:
+        raise ValueError("overall fuel-air ratio must be finite and positive")
+    dry_fraction = 1.0 - float(mole_fractions.get("H2O", 0.0))
+    if not isfinite(dry_fraction) or dry_fraction <= 0.0:
+        raise ValueError("dry-gas fraction must be finite and positive")
+
+    names = tuple(dict.fromkeys((*mole_fractions, *mass_fractions)))
+    wet = {
+        name: 1.0e6 * float(mole_fractions.get(name, 0.0))
+        for name in names
+    }
+    dry = {name: value / dry_fraction for name, value in wet.items()}
+    emission_indices = {
+        name: (
+            1000.0
+            * float(mass_fractions.get(name, 0.0))
+            * (1.0 + overall_far)
+            / overall_far
+        )
+        for name in names
+    }
+    return wet, dry, emission_indices
+
+
+def _new_solution(mechanism: MechanismSpec) -> ct.Solution:
+    if mechanism.phase_name is None:
+        return ct.Solution(mechanism.input_file)
+    return ct.Solution(mechanism.input_file, mechanism.phase_name)
+
+
+def _air_mole_fractions(
+    mechanism: MechanismSpec,
+) -> dict[str, float]:
+    return {
+        mechanism.oxygen_species: 1.0,
+        mechanism.nitrogen_species: 3.76,
+    }
+
+
+def _stoichiometric_far(
+    gas: ct.Solution,
+    mechanism: MechanismSpec,
+) -> float:
+    gas.TP = 300.0, ct.one_atm
+    gas.set_equivalence_ratio(
+        1.0,
+        fuel=mechanism.fuel_species,
+        oxidizer=_air_mole_fractions(mechanism),
+    )
+    fuel_mass_fraction = float(gas[mechanism.fuel_species].Y[0])
+    return fuel_mass_fraction / (1.0 - fuel_mass_fraction)
+
+
+def _reported_species(
+    gas: ct.Solution,
+    mechanism: MechanismSpec,
+) -> tuple[dict[str, float], dict[str, float]]:
+    actual_names = {
+        name.upper(): name for name in gas.species_names
+    }
+    labels = ["CO", "CO2", "H2O", mechanism.fuel_species]
+    if mechanism.supports_nox:
+        labels.extend(("NO", "NO2", "N2O"))
+
+    selected = {
+        label: actual_names[label.upper()]
+        for label in labels
+        if label.upper() in actual_names
+    }
+    mole = {
+        label: float(gas[name].X[0])
+        for label, name in selected.items()
+    }
+    mass = {
+        label: float(gas[name].Y[0])
+        for label, name in selected.items()
+    }
+    if mechanism.supports_nox:
+        mole["NOx"] = mole.get("NO", 0.0) + mole.get("NO2", 0.0)
+        mass["NOx"] = mass.get("NO", 0.0) + mass.get("NO2", 0.0)
+    return mole, mass
+
+
+def solve_finite_rate(
+    equilibrium: CombustionResult,
+    *,
+    inlet_air: FlowStation,
+    local_equivalence_ratio: float,
+    residence_times_s: Sequence[float],
+) -> FiniteRateResult:
+    """Solve an ideal primary-zone PSR and frozen-chemistry dilution path."""
+    if (
+        not isfinite(local_equivalence_ratio)
+        or not LOCAL_PHI_MIN
+        <= local_equivalence_ratio
+        <= LOCAL_PHI_MAX
+    ):
+        raise ValueError(
+            "local equivalence ratio must be within [0.5, 1.2]"
+        )
+
+    residence_times = tuple(float(value) for value in residence_times_s)
+    if not residence_times or any(
+        not isfinite(value)
+        or not RESIDENCE_TIME_MIN_S
+        <= value
+        <= RESIDENCE_TIME_MAX_S
+        for value in residence_times
+    ):
+        raise ValueError(
+            "residence time must be within [1e-4, 5e-2] s"
+        )
+
+    if equilibrium.outlet is None or equilibrium.issues:
+        return FiniteRateResult(
+            points=(),
+            mechanism_key=equilibrium.mechanism_key,
+            supports_nox=equilibrium.supports_nox,
+            disclaimer=FINITE_RATE_DISCLAIMER,
+            issues=("FINITE_RATE_REQUIRES_VALID_EQUILIBRIUM",),
+        )
+
+    mechanism = resolve_mechanism(equilibrium.mechanism_key)
+    setup = _new_solution(mechanism)
+    pressure = equilibrium.outlet.pressure_pa
+    if inlet_air.mass_fractions:
+        setup.TPY = (
+            inlet_air.temperature_k,
+            pressure,
+            dict(inlet_air.mass_fractions),
+        )
+    else:
+        setup.TPX = (
+            inlet_air.temperature_k,
+            pressure,
+            _air_mole_fractions(mechanism),
+        )
+    h_air = float(setup.enthalpy_mass)
+    y_air = setup.Y.copy()
+
+    stoich_far = _stoichiometric_far(setup, mechanism)
+    primary_fraction = primary_air_fraction(
+        equilibrium.fuel_air_ratio,
+        local_equivalence_ratio,
+        stoich_far,
+    )
+
+    setup.TPY = (
+        300.0,
+        pressure,
+        {mechanism.fuel_species: 1.0},
+    )
+    h_fuel = float(setup.enthalpy_mass)
+    y_fuel = setup.Y.copy()
+    primary_mass = primary_fraction + equilibrium.fuel_air_ratio
+    primary_enthalpy = (
+        primary_fraction * h_air
+        + equilibrium.fuel_air_ratio * h_fuel
+        - equilibrium.heat_loss_j_per_kg_core_air
+    ) / primary_mass
+    primary_mass_fractions = (
+        primary_fraction * y_air
+        + equilibrium.fuel_air_ratio * y_fuel
+    ) / primary_mass
+
+    points: list[FiniteRatePoint] = []
+    for residence_time in residence_times:
+        try:
+            inlet_gas = _new_solution(mechanism)
+            inlet_gas.HPY = (
+                primary_enthalpy,
+                pressure,
+                primary_mass_fractions,
+            )
+            reactor_gas = _new_solution(mechanism)
+            reactor_gas.HPY = (
+                primary_enthalpy,
+                pressure,
+                primary_mass_fractions,
+            )
+            reactor_gas.equilibrate("HP")
+
+            inlet_reservoir = ct.Reservoir(
+                inlet_gas,
+                clone=True,
+            )
+            reactor = ct.IdealGasReactor(
+                reactor_gas,
+                clone=True,
+            )
+            exhaust = ct.Reservoir(
+                reactor_gas,
+                clone=True,
+            )
+            mass_flow = ct.MassFlowController(
+                inlet_reservoir,
+                reactor,
+                mdot=reactor.mass / residence_time,
+            )
+            pressure_control = ct.PressureController(
+                reactor,
+                exhaust,
+                primary=mass_flow,
+                K=1.0e-5,
+            )
+            network = ct.ReactorNet([reactor])
+            network.solve_steady()
+
+            product = reactor.phase
+            primary_temperature_k = float(product.T)
+            product_state = product.state
+            reaction_heat = (
+                -product.delta_enthalpy
+                * product.net_rates_of_progress
+            )
+            equations = product.reaction_equations()
+            largest = sorted(
+                enumerate(reaction_heat),
+                key=lambda item: abs(float(item[1])),
+                reverse=True,
+            )[:10]
+            contributions = tuple(
+                (equations[index], float(value))
+                for index, value in largest
+            )
+
+            dilution_gas = _new_solution(mechanism)
+            dilution_gas.TPY = (
+                inlet_air.temperature_k,
+                product.P,
+                y_air,
+            )
+            hot_product = _new_solution(mechanism)
+            hot_product.state = product_state
+
+            diluted = ct.Quantity(
+                hot_product,
+                mass=primary_mass,
+                constant="HP",
+            )
+            if primary_fraction < 1.0:
+                diluted += ct.Quantity(
+                    dilution_gas,
+                    mass=1.0 - primary_fraction,
+                    constant="HP",
+                )
+
+            mole, mass = _reported_species(
+                diluted.phase,
+                mechanism,
+            )
+            wet, dry, emission_indices = species_reporting(
+                mole_fractions=mole,
+                mass_fractions=mass,
+                overall_far=equilibrium.fuel_air_ratio,
+            )
+            points.append(
+                FiniteRatePoint(
+                    residence_time_s=residence_time,
+                    primary_air_fraction=primary_fraction,
+                    primary_temperature_k=primary_temperature_k,
+                    diluted_temperature_k=float(diluted.T),
+                    heat_release_rate_w_per_m3=float(
+                        sum(reaction_heat)
+                    ),
+                    wet_ppm=tuple(wet.items()),
+                    dry_ppm=tuple(dry.items()),
+                    emission_indices_g_per_kg_fuel=tuple(
+                        emission_indices.items()
+                    ),
+                    reaction_heat_contributions_w_per_m3=(
+                        contributions
+                    ),
+                )
+            )
+            del pressure_control
+        except ct.CanteraError:
+            points.append(
+                FiniteRatePoint(
+                    residence_time_s=residence_time,
+                    primary_air_fraction=primary_fraction,
+                    primary_temperature_k=float("nan"),
+                    diluted_temperature_k=float("nan"),
+                    heat_release_rate_w_per_m3=float("nan"),
+                    wet_ppm=(),
+                    dry_ppm=(),
+                    emission_indices_g_per_kg_fuel=(),
+                    reaction_heat_contributions_w_per_m3=(),
+                    issues=("FINITE_RATE_NOT_CONVERGED",),
+                )
+            )
+
+    return FiniteRateResult(
+        points=tuple(points),
+        mechanism_key=mechanism.key,
+        supports_nox=mechanism.supports_nox,
+        disclaimer=FINITE_RATE_DISCLAIMER,
     )
 
 
