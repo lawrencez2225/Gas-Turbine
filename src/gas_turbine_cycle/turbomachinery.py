@@ -62,9 +62,7 @@ def _composition(values: Composition) -> Composition:
     return composition
 
 
-def _station_inputs(
-    station: FlowStation, *, require_sound_speed: bool = False
-) -> None:
+def _station_inputs(station: FlowStation) -> None:
     _positive("station temperature", station.temperature_k)
     _positive("station pressure", station.pressure_pa)
     _finite("station enthalpy", station.enthalpy_j_per_kg)
@@ -72,10 +70,7 @@ def _station_inputs(
     _positive("station density", station.density_kg_per_m3)
     _positive("station heat capacity cp", station.cp_j_per_kg_k)
     _positive("station heat capacity cv", station.cv_j_per_kg_k)
-    if require_sound_speed:
-        _positive("station speed of sound", station.speed_of_sound_m_s)
-    else:
-        _finite("station speed of sound", station.speed_of_sound_m_s)
+    _positive("station speed of sound", station.speed_of_sound_m_s)
     _composition(station.mass_fractions)
 
 
@@ -282,7 +277,7 @@ def solve_inlet(
     pressure_recovery = _unit_interval(
         "pressure recovery", pressure_recovery
     )
-    _station_inputs(ambient_static, require_sound_speed=True)
+    _station_inputs(ambient_static)
 
     velocity_m_s = mach_number * ambient_static.speed_of_sound_m_s
     total_enthalpy = (

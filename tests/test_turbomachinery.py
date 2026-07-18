@@ -415,6 +415,38 @@ def test_coolprop_backend_rejects_non_finite_property(
     assert caught.value.code == "COOLPROP_STATE_FAILED"
 
 
+class BackendThatMustNotRun:
+    def state_tp(self, *_args, **_kwargs):
+        raise AssertionError("property backend must not run")
+
+    def state_hp(self, *_args, **_kwargs):
+        raise AssertionError("property backend must not run")
+
+    def state_sp(self, *_args, **_kwargs):
+        raise AssertionError("property backend must not run")
+
+
+def test_non_positive_sound_speed_is_rejected_before_backend_call() -> None:
+    gas = ConstantIdealGasBackend()
+    inlet = replace(
+        gas.state_tp(
+            "2",
+            temperature_k=300.0,
+            pressure_pa=100_000.0,
+        ),
+        speed_of_sound_m_s=0.0,
+    )
+
+    with pytest.raises(ValueError, match="speed of sound"):
+        compress_flow(
+            inlet,
+            outlet_pressure_pa=200_000.0,
+            isentropic_efficiency=0.9,
+            properties=BackendThatMustNotRun(),
+            outlet_label="3",
+        )
+
+
 @pytest.mark.parametrize("mach_number", [-0.01, 0.91, float("nan")])
 def test_inlet_rejects_invalid_mach(mach_number: float) -> None:
     gas = ConstantIdealGasBackend()
@@ -451,6 +483,88 @@ def test_compressor_rejects_invalid_efficiency(efficiency: float) -> None:
         )
 
 
+
+@pytest.mark.parametrize(
+    "pressure_recovery",
+    [0.0, 1.01, float("nan")],
+)
+def test_duct_rejects_invalid_pressure_recovery(
+    pressure_recovery: float,
+) -> None:
+    gas = ConstantIdealGasBackend()
+    inlet = gas.state_tp(
+        "4",
+        temperature_k=1_200.0,
+        pressure_pa=900_000.0,
+    )
+    with pytest.raises(ValueError, match="pressure recovery"):
+        apply_adiabatic_pressure_recovery(
+            inlet,
+            pressure_recovery=pressure_recovery,
+            properties=BackendThatMustNotRun(),
+            outlet_label="7",
+        )
+
+
+@pytest.mark.parametrize("outlet_pressure_pa", [100_000.0, 90_000.0])
+def test_compressor_rejects_non_increasing_pressure(
+    outlet_pressure_pa: float,
+) -> None:
+    gas = ConstantIdealGasBackend()
+    inlet = gas.state_tp(
+        "2",
+        temperature_k=300.0,
+        pressure_pa=100_000.0,
+    )
+    with pytest.raises(ValueError, match="must exceed"):
+        compress_flow(
+            inlet,
+            outlet_pressure_pa=outlet_pressure_pa,
+            isentropic_efficiency=0.9,
+            properties=BackendThatMustNotRun(),
+            outlet_label="3",
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("gas_to_core_mass_ratio", 0.0),
+        ("gas_to_core_mass_ratio", float("nan")),
+        ("isentropic_efficiency", 0.0),
+        ("isentropic_efficiency", 1.01),
+        ("mechanical_efficiency", 0.0),
+        ("mechanical_efficiency", float("inf")),
+    ],
+)
+def test_turbine_rejects_invalid_parameters_before_backend_call(
+    field: str,
+    value: float,
+) -> None:
+    gas = ConstantIdealGasBackend(cp_j_per_kg_k=1150.0, gamma=1.33)
+    inlet = gas.state_tp(
+        "4",
+        temperature_k=1700.0,
+        pressure_pa=2.8e6,
+    )
+    arguments = {
+        "gas_to_core_mass_ratio": 1.025,
+        "isentropic_efficiency": 0.9,
+        "mechanical_efficiency": 0.99,
+    }
+    arguments[field] = value
+
+    with pytest.raises(ValueError):
+        expand_turbine_for_load(
+            inlet,
+            shaft_name="high",
+            required_shaft_work_j_per_kg_core_air=100_000.0,
+            properties=BackendThatMustNotRun(),
+            outlet_label="45",
+            **arguments,
+        )
+
+
 def test_coolprop_air_round_trips_and_has_variable_cp() -> None:
     properties = CoolPropAirFlowProperties()
     low = properties.state_tp(
@@ -480,6 +594,8 @@ def test_coolprop_air_round_trips_and_has_variable_cp() -> None:
     assert all(
         isfinite(value) and value > 0.0
         for value in (
+            low.enthalpy_j_per_kg,
+            low.entropy_j_per_kg_k,
             low.density_kg_per_m3,
             low.speed_of_sound_m_s,
             low.cp_j_per_kg_k,
