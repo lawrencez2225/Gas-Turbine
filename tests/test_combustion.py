@@ -10,6 +10,7 @@ import pytest
 
 from gas_turbine_cycle.combustion import (
     CanteraCombustionBackend,
+    _reported_species,
     create_default_combustion_backend,
     primary_air_fraction,
     solve_finite_rate,
@@ -204,12 +205,13 @@ def equilibrium_result(
     inlet,
     *,
     fuel_lhv_j_per_kg: float,
+    fuel_temperature_k: float = 300.0,
 ):
     result = backend.solve_equilibrium(
         inlet,
         outlet_pressure_pa=1_995_000.0,
         target_temperature_k=1700.0,
-        fuel_temperature_k=300.0,
+        fuel_temperature_k=fuel_temperature_k,
         combustion_efficiency=0.99,
         fuel_lhv_j_per_kg=fuel_lhv_j_per_kg,
     )
@@ -293,7 +295,19 @@ def test_finite_rate_gri30_returns_valid_2_ms_point(
         )
     )
     assert len(point.reaction_heat_contributions_w_per_m3) <= 10
-    assert {"NOx", "N2O"} <= dict(point.wet_ppm).keys()
+    required_species = {
+        "CO2",
+        "H2O",
+        "O2",
+        "CO",
+        "H2",
+        "CH4",
+        "NO",
+        "NO2",
+        "N2O",
+        "NOx",
+    }
+    assert required_species <= dict(point.wet_ppm).keys()
     assert isinstance(result.points, tuple)
     with pytest.raises(FrozenInstanceError):
         point.primary_temperature_k = 0.0
@@ -386,3 +400,108 @@ def test_finite_rate_hychem_preserves_residence_time_order(
         point.residence_time_s for point in result.points
     ) == residence_times
     assert all(not point.issues for point in result.points)
+
+
+def test_finite_rate_primary_enthalpy_uses_equilibrium_energy_balance(
+    monkeypatch,
+    gri30_mechanism: MechanismSpec,
+    inlet,
+) -> None:
+    backend = CanteraCombustionBackend(gri30_mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=50.0e6,
+        fuel_temperature_k=650.0,
+    )
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.resolve_mechanism",
+        lambda _choice: gri30_mechanism,
+    )
+    real_reactor = ct.IdealGasReactor
+    captured: dict[str, float] = {}
+
+    def capturing_reactor(contents, *args, **kwargs):
+        captured["enthalpy"] = float(contents.enthalpy_mass)
+        return real_reactor(contents, *args, **kwargs)
+
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.ct.IdealGasReactor",
+        capturing_reactor,
+    )
+    result = solve_finite_rate(
+        equilibrium,
+        inlet_air=inlet,
+        local_equivalence_ratio=0.8,
+        residence_times_s=(2.0e-3,),
+    )
+
+    air = ct.Solution(gri30_mechanism.input_file)
+    air.TPX = (
+        inlet.temperature_k,
+        equilibrium.outlet.pressure_pa,
+        {"O2": 1.0, "N2": 3.76},
+    )
+    alpha = result.points[0].primary_air_fraction
+    primary_mass = alpha + equilibrium.fuel_air_ratio
+    expected = (
+        (1.0 + equilibrium.fuel_air_ratio)
+        * equilibrium.outlet.enthalpy_j_per_kg
+        - (1.0 - alpha) * air.enthalpy_mass
+    ) / primary_mass
+    assert captured["enthalpy"] == pytest.approx(
+        expected,
+        rel=1.0e-8,
+        abs=1.0e-2,
+    )
+
+
+def test_reported_species_omits_nox_family_when_unsupported() -> None:
+    mechanism = resolve_mechanism("ndodecane-reitz")
+    gas = ct.Solution(mechanism.input_file, mechanism.phase_name)
+    gas.TPX = 1000.0, ct.one_atm, {"o2": 1.0, "n2": 3.76}
+
+    mole, mass = _reported_species(gas, mechanism)
+
+    forbidden = {"NO", "NO2", "N2O", "NOx"}
+    assert forbidden.isdisjoint(mole)
+    assert forbidden.isdisjoint(mass)
+
+
+def test_finite_rate_records_per_point_cantera_failure(
+    monkeypatch,
+    gri30_mechanism: MechanismSpec,
+    inlet,
+) -> None:
+    backend = CanteraCombustionBackend(gri30_mechanism)
+    equilibrium = equilibrium_result(
+        backend,
+        inlet,
+        fuel_lhv_j_per_kg=50.0e6,
+    )
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.resolve_mechanism",
+        lambda _choice: gri30_mechanism,
+    )
+
+    class FailingReactorNet:
+        def __init__(self, _reactors) -> None:
+            pass
+
+        def solve_steady(self) -> None:
+            raise ct.CanteraError("forced finite-rate failure")
+
+    monkeypatch.setattr(
+        "gas_turbine_cycle.combustion.ct.ReactorNet",
+        FailingReactorNet,
+    )
+    result = solve_finite_rate(
+        equilibrium,
+        inlet_air=inlet,
+        local_equivalence_ratio=0.8,
+        residence_times_s=(2.0e-3,),
+    )
+
+    assert len(result.points) == 1
+    assert result.points[0].residence_time_s == pytest.approx(2.0e-3)
+    assert result.points[0].issues == ("FINITE_RATE_NOT_CONVERGED",)

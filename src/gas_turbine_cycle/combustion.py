@@ -130,7 +130,14 @@ def _reported_species(
     actual_names = {
         name.upper(): name for name in gas.species_names
     }
-    labels = ["CO", "CO2", "H2O", mechanism.fuel_species]
+    labels = [
+        "CO2",
+        "H2O",
+        "O2",
+        "CO",
+        "H2",
+        mechanism.fuel_species,
+    ]
     if mechanism.supports_nox:
         labels.extend(("NO", "NO2", "N2O"))
 
@@ -217,18 +224,13 @@ def solve_finite_rate(
         stoich_far,
     )
 
-    setup.TPY = (
-        300.0,
-        pressure,
-        {mechanism.fuel_species: 1.0},
-    )
-    h_fuel = float(setup.enthalpy_mass)
+    setup.Y = {mechanism.fuel_species: 1.0}
     y_fuel = setup.Y.copy()
     primary_mass = primary_fraction + equilibrium.fuel_air_ratio
     primary_enthalpy = (
-        primary_fraction * h_air
-        + equilibrium.fuel_air_ratio * h_fuel
-        - equilibrium.heat_loss_j_per_kg_core_air
+        (1.0 + equilibrium.fuel_air_ratio)
+        * equilibrium.outlet.enthalpy_j_per_kg
+        - (1.0 - primary_fraction) * h_air
     ) / primary_mass
     primary_mass_fractions = (
         primary_fraction * y_air
