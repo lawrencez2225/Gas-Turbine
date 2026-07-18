@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cantera as ct
 import pytest
 
 from gas_turbine_cycle.combustion import (
@@ -68,6 +69,28 @@ def test_unbracketed_tit_returns_stable_issue(
     assert result.issues == ("COMBUSTION_FAR_NOT_BRACKETED",)
 
 
+@pytest.mark.parametrize(
+    "target_temperature_k",
+    [float("nan"), float("inf"), -float("inf")],
+)
+def test_non_finite_target_tit_returns_equilibrium_failed(
+    hychem_backend: CanteraCombustionBackend,
+    inlet,
+    target_temperature_k: float,
+):
+    result = hychem_backend.solve_equilibrium(
+        inlet,
+        outlet_pressure_pa=2e6,
+        target_temperature_k=target_temperature_k,
+        fuel_temperature_k=300.0,
+        combustion_efficiency=0.99,
+        fuel_lhv_j_per_kg=43.1e6,
+    )
+
+    assert result.outlet is None
+    assert result.issues == ("COMBUSTION_EQUILIBRIUM_FAILED",)
+
+
 def test_frozen_flow_state_operations_preserve_equilibrium_composition(
     hychem_backend: CanteraCombustionBackend,
     inlet,
@@ -82,30 +105,57 @@ def test_frozen_flow_state_operations_preserve_equilibrium_composition(
     )
     assert result.outlet is not None
 
+    mechanism = resolve_mechanism("hychem-a2-nox")
+    frozen_composition = ((mechanism.nitrogen_species, 1.0),)
+
     tp = hychem_backend.state_tp(
         "tp",
         temperature_k=1450.0,
         pressure_pa=1_500_000.0,
-        mass_fractions=result.mass_fractions,
+        mass_fractions=frozen_composition,
     )
+    reference = ct.Solution(mechanism.input_file)
+    reference.TPY = 1450.0, 1_500_000.0, dict(frozen_composition)
+
+    assert tp.mass_fractions == frozen_composition
+    assert tp.cp_j_per_kg_k == pytest.approx(reference.cp_mass, rel=1e-12)
+    assert tp.density_kg_per_m3 == pytest.approx(reference.density, rel=1e-12)
+    assert tp.enthalpy_j_per_kg == pytest.approx(reference.enthalpy_mass, rel=1e-12)
+
     hp = hychem_backend.state_hp(
         "hp",
         enthalpy_j_per_kg=tp.enthalpy_j_per_kg,
         pressure_pa=1_250_000.0,
-        mass_fractions=result.mass_fractions,
+        mass_fractions=frozen_composition,
     )
+    reference.HPY = (
+        tp.enthalpy_j_per_kg,
+        1_250_000.0,
+        dict(frozen_composition),
+    )
+    assert hp.temperature_k == pytest.approx(reference.T, rel=1e-12)
+    assert hp.cp_j_per_kg_k == pytest.approx(reference.cp_mass, rel=1e-12)
+    assert hp.density_kg_per_m3 == pytest.approx(reference.density, rel=1e-12)
+
     sp = hychem_backend.state_sp(
         "sp",
         entropy_j_per_kg_k=tp.entropy_j_per_kg_k,
         pressure_pa=1_250_000.0,
-        mass_fractions=result.mass_fractions,
+        mass_fractions=frozen_composition,
+    )
+    reference.SPY = (
+        tp.entropy_j_per_kg_k,
+        1_250_000.0,
+        dict(frozen_composition),
     )
 
-    assert tp.mass_fractions == result.mass_fractions
-    assert hp.mass_fractions == result.mass_fractions
-    assert sp.mass_fractions == result.mass_fractions
+    assert hp.mass_fractions == frozen_composition
+    assert sp.mass_fractions == frozen_composition
     assert hp.enthalpy_j_per_kg == pytest.approx(tp.enthalpy_j_per_kg, rel=1e-10)
     assert sp.entropy_j_per_kg_k == pytest.approx(tp.entropy_j_per_kg_k, rel=1e-10)
+    assert sp.temperature_k == pytest.approx(reference.T, rel=1e-12)
+    assert sp.cp_j_per_kg_k == pytest.approx(reference.cp_mass, rel=1e-12)
+    assert sp.density_kg_per_m3 == pytest.approx(reference.density, rel=1e-12)
 
 
 def test_default_factory_falls_back_without_claiming_nox_support(tmp_path):
@@ -115,9 +165,10 @@ def test_default_factory_falls_back_without_claiming_nox_support(tmp_path):
     assert not backend.mechanism.supports_nox
 
 
-def test_each_backend_owns_an_independent_cantera_solution():
+def test_backend_does_not_expose_its_mutable_cantera_solution():
     mechanism = resolve_mechanism("ndodecane-reitz")
     first = CanteraCombustionBackend(mechanism)
     second = CanteraCombustionBackend(mechanism)
 
-    assert first.gas is not second.gas
+    assert not hasattr(first, "gas")
+    assert not hasattr(second, "gas")

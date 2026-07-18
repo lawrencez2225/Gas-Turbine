@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from pathlib import Path
 from typing import Literal, Sequence
 
@@ -41,9 +42,9 @@ class CanteraCombustionBackend:
     def __init__(self, mechanism: MechanismSpec) -> None:
         self.mechanism = mechanism
         if mechanism.phase_name is None:
-            self.gas = ct.Solution(mechanism.input_file)
+            self._gas = ct.Solution(mechanism.input_file)
         else:
-            self.gas = ct.Solution(mechanism.input_file, mechanism.phase_name)
+            self._gas = ct.Solution(mechanism.input_file, mechanism.phase_name)
 
     @property
     def _air_mole_fractions(self) -> dict[str, float]:
@@ -58,9 +59,9 @@ class CanteraCombustionBackend:
 
     def _set_frozen_mass_fractions(self, mass_fractions: Composition) -> None:
         if mass_fractions:
-            self.gas.Y = dict(mass_fractions)
+            self._gas.Y = dict(mass_fractions)
         else:
-            self.gas.X = self._air_mole_fractions
+            self._gas.X = self._air_mole_fractions
 
     def _station(
         self,
@@ -69,19 +70,19 @@ class CanteraCombustionBackend:
         mass_fractions: Composition,
     ) -> FlowStation:
         frozen = mass_fractions or composition_tuple(
-            self.gas.species_names, self.gas.Y
+            self._gas.species_names, self._gas.Y
         )
         return FlowStation(
             label=label,
             kind=kind,
-            temperature_k=float(self.gas.T),
-            pressure_pa=float(self.gas.P),
-            enthalpy_j_per_kg=float(self.gas.enthalpy_mass),
-            entropy_j_per_kg_k=float(self.gas.entropy_mass),
-            density_kg_per_m3=float(self.gas.density),
-            speed_of_sound_m_s=float(self.gas.sound_speed),
-            cp_j_per_kg_k=float(self.gas.cp_mass),
-            cv_j_per_kg_k=float(self.gas.cv_mass),
+            temperature_k=float(self._gas.T),
+            pressure_pa=float(self._gas.P),
+            enthalpy_j_per_kg=float(self._gas.enthalpy_mass),
+            entropy_j_per_kg_k=float(self._gas.entropy_mass),
+            density_kg_per_m3=float(self._gas.density),
+            speed_of_sound_m_s=float(self._gas.sound_speed),
+            cp_j_per_kg_k=float(self._gas.cp_mass),
+            cv_j_per_kg_k=float(self._gas.cv_mass),
             mass_fractions=frozen,
         )
 
@@ -96,7 +97,7 @@ class CanteraCombustionBackend:
     ) -> FlowStation:
         """Construct a TP state without changing its chemical composition."""
         self._set_frozen_mass_fractions(mass_fractions)
-        self.gas.TP = temperature_k, pressure_pa
+        self._gas.TP = temperature_k, pressure_pa
         return self._station(label, kind, mass_fractions)
 
     def state_hp(
@@ -110,7 +111,7 @@ class CanteraCombustionBackend:
     ) -> FlowStation:
         """Construct an HP state without changing its chemical composition."""
         self._set_frozen_mass_fractions(mass_fractions)
-        self.gas.HP = enthalpy_j_per_kg, pressure_pa
+        self._gas.HP = enthalpy_j_per_kg, pressure_pa
         return self._station(label, kind, mass_fractions)
 
     def state_sp(
@@ -124,7 +125,7 @@ class CanteraCombustionBackend:
     ) -> FlowStation:
         """Construct an SP state without changing its chemical composition."""
         self._set_frozen_mass_fractions(mass_fractions)
-        self.gas.SP = entropy_j_per_kg_k, pressure_pa
+        self._gas.SP = entropy_j_per_kg_k, pressure_pa
         return self._station(label, kind, mass_fractions)
 
     def _failed_result(
@@ -159,24 +160,38 @@ class CanteraCombustionBackend:
         fuel_lhv_j_per_kg: float,
     ) -> CombustionResult:
         """Solve the fuel-air ratio that reaches a target equilibrium TIT."""
+        scalar_inputs = (
+            inlet.temperature_k,
+            inlet.pressure_pa,
+            outlet_pressure_pa,
+            target_temperature_k,
+            fuel_temperature_k,
+            combustion_efficiency,
+            fuel_lhv_j_per_kg,
+        )
+        if not all(isfinite(value) for value in scalar_inputs):
+            return self._failed_result(
+                "COMBUSTION_EQUILIBRIUM_FAILED", fuel_lhv_j_per_kg
+            )
+
         try:
-            self.gas.TPX = (
+            self._gas.TPX = (
                 inlet.temperature_k,
                 inlet.pressure_pa,
                 self._air_mole_fractions,
             )
-            h_air = float(self.gas.enthalpy_mass)
-            y_air = self.gas.Y.copy()
+            h_air = float(self._gas.enthalpy_mass)
+            y_air = self._gas.Y.copy()
 
-            self.gas.TPY = (
+            self._gas.TPY = (
                 fuel_temperature_k,
                 inlet.pressure_pa,
                 self._fuel_mass_fractions,
             )
-            h_fuel = float(self.gas.enthalpy_mass)
-            y_fuel = self.gas.Y.copy()
+            h_fuel = float(self._gas.enthalpy_mass)
+            y_fuel = self._gas.Y.copy()
 
-            def evaluate(far: float) -> tuple[float, float, object, object]:
+            def evaluate(far: float) -> tuple[float, float, object]:
                 heat_loss = (
                     (1.0 - combustion_efficiency)
                     * far
@@ -186,27 +201,29 @@ class CanteraCombustionBackend:
                     h_air + far * h_fuel - heat_loss
                 ) / (1.0 + far)
                 y_mixture = (y_air + far * y_fuel) / (1.0 + far)
-                self.gas.HPY = h_mixture, outlet_pressure_pa, y_mixture
+                self._gas.HPY = h_mixture, outlet_pressure_pa, y_mixture
                 element_input = tuple(
-                    self.gas.elemental_mass_fraction(index)
-                    for index in range(self.gas.n_elements)
+                    self._gas.elemental_mass_fraction(index)
+                    for index in range(self._gas.n_elements)
                 )
                 equivalence_ratio = float(
-                    self.gas.equivalence_ratio(
+                    self._gas.equivalence_ratio(
                         fuel=self.mechanism.fuel_species,
                         oxidizer=self._air_mole_fractions,
                     )
                 )
-                self.gas.equilibrate("HP")
+                self._gas.equilibrate("HP")
+                residual = float(self._gas.T - target_temperature_k)
+                if not isfinite(residual):
+                    raise ValueError("non-finite equilibrium temperature residual")
                 return (
-                    float(self.gas.T - target_temperature_k),
+                    residual,
                     equivalence_ratio,
                     (h_mixture, y_mixture, element_input),
-                    self.gas.state,
                 )
 
-            low_residual, _, _, _ = evaluate(FAR_MIN)
-            high_residual, _, _, _ = evaluate(FAR_MAX)
+            low_residual, _, _ = evaluate(FAR_MIN)
+            high_residual, _, _ = evaluate(FAR_MAX)
             if low_residual * high_residual > 0.0:
                 return self._failed_result(
                     "COMBUSTION_FAR_NOT_BRACKETED", fuel_lhv_j_per_kg
@@ -219,7 +236,7 @@ class CanteraCombustionBackend:
             equivalence_ratio = 0.0
             for _ in range(FAR_MAX_ITERATIONS):
                 far = 0.5 * (low + high)
-                residual, equivalence_ratio, final_data, _ = evaluate(far)
+                residual, equivalence_ratio, final_data = evaluate(far)
                 if abs(residual) <= FAR_TEMPERATURE_TOLERANCE_K:
                     break
                 if low_residual * residual <= 0.0:
@@ -231,15 +248,15 @@ class CanteraCombustionBackend:
             assert final_data is not None
             h_mixture, y_mixture, element_input = final_data
             mass_fractions = composition_tuple(
-                self.gas.species_names, self.gas.Y
+                self._gas.species_names, self._gas.Y
             )
             mole_fractions = composition_tuple(
-                self.gas.species_names, self.gas.X
+                self._gas.species_names, self._gas.X
             )
             outlet = self._station("4", "total", mass_fractions)
             element_output = tuple(
-                self.gas.elemental_mass_fraction(index)
-                for index in range(self.gas.n_elements)
+                self._gas.elemental_mass_fraction(index)
+                for index in range(self._gas.n_elements)
             )
             element_scale = max(max(element_input), 1.0e-300)
             element_residual = max(
@@ -248,9 +265,9 @@ class CanteraCombustionBackend:
                     element_input, element_output, strict=True
                 )
             ) / element_scale
-            mass_residual = abs(sum(y_mixture) - sum(self.gas.Y))
+            mass_residual = abs(sum(y_mixture) - sum(self._gas.Y))
             energy_residual = abs(
-                float(self.gas.enthalpy_mass) - h_mixture
+                float(self._gas.enthalpy_mass) - h_mixture
             ) / max(abs(h_mixture), 1.0)
             heat_loss = (
                 (1.0 - combustion_efficiency)
