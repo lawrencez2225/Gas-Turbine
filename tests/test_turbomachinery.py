@@ -156,6 +156,43 @@ def test_turbine_delivers_requested_shaft_work() -> None:
     assert balance.relative_residual == pytest.approx(0.0, abs=1.0e-12)
 
 
+@dataclass(frozen=True)
+class DomainLimitedIdealGasBackend(ConstantIdealGasBackend):
+    """Analytic gas whose SP model rejects pressures below its valid domain."""
+
+    minimum_pressure_pa: float = 100_000.0
+
+    def state_sp(self, label, *, pressure_pa, **kwargs):
+        if pressure_pa < self.minimum_pressure_pa:
+            raise RuntimeError("SP state is outside the property model domain")
+        return super().state_sp(label, pressure_pa=pressure_pa, **kwargs)
+
+
+def test_turbine_brackets_root_before_property_domain_limit() -> None:
+    gas = DomainLimitedIdealGasBackend(cp_j_per_kg_k=1150.0, gamma=1.33)
+    inlet = gas.state_tp(
+        "4",
+        temperature_k=1700.0,
+        pressure_pa=2.8e6,
+    )
+
+    outlet, balance = expand_turbine_for_load(
+        inlet,
+        shaft_name="high",
+        required_shaft_work_j_per_kg_core_air=500_000.0,
+        gas_to_core_mass_ratio=1.025,
+        isentropic_efficiency=0.90,
+        mechanical_efficiency=0.99,
+        properties=gas,
+        outlet_label="45",
+    )
+
+    assert outlet.pressure_pa > gas.minimum_pressure_pa
+    assert balance.delivered_shaft_power_j_per_kg_core_air == pytest.approx(
+        500_000.0
+    )
+
+
 def test_zero_turbine_load_returns_same_state_and_zero_ledger() -> None:
     gas = ConstantIdealGasBackend(cp_j_per_kg_k=1150.0, gamma=1.33)
     inlet = gas.state_tp(

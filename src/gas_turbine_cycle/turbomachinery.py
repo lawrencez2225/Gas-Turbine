@@ -419,7 +419,7 @@ def expand_turbine_for_load(
     ) / isentropic_efficiency
     prefix = "HPT" if shaft_name == "high" else "LPT"
 
-    low_pressure = max(
+    minimum_pressure = max(
         _MIN_PRESSURE_PA, inlet.pressure_pa * 1.0e-6
     )
     high_pressure = inlet.pressure_pa * (1.0 - 1.0e-12)
@@ -440,23 +440,67 @@ def expand_turbine_for_load(
             )
         return value
 
-    low_value = residual(low_pressure)
     high_value = residual(high_pressure)
     tolerance = 1.0e-10 * max(
         abs(inlet.enthalpy_j_per_kg),
         abs(ideal_outlet_enthalpy),
         1.0,
     )
-    if low_value > tolerance:
-        raise TurbomachineryError(
-            f"{prefix}_INSUFFICIENT_ENTHALPY",
-            f"{shaft_name}-pressure turbine has insufficient inlet enthalpy",
-        )
     if high_value < -tolerance:
         raise TurbomachineryError(
             "TURBINE_PRESSURE_NOT_BRACKETED",
             "turbine outlet pressure could not be bracketed",
         )
+
+    high_log_limit = log(high_pressure)
+    minimum_log = log(minimum_pressure)
+    last_valid_pressure = high_pressure
+    domain_error: Exception | None = None
+    low_pressure: float | None = None
+    for step in range(1, _ROOT_ITERATIONS + 1):
+        candidate_log = high_log_limit + (
+            minimum_log - high_log_limit
+        ) * step / _ROOT_ITERATIONS
+        candidate_pressure = exp(candidate_log)
+        try:
+            candidate_value = residual(candidate_pressure)
+        except TurbomachineryError:
+            raise
+        except (TypeError, ValueError, OverflowError, RuntimeError) as exc:
+            domain_error = exc
+            invalid_log = candidate_log
+            valid_log = log(last_valid_pressure)
+            for _ in range(_ROOT_ITERATIONS):
+                middle_log = 0.5 * (invalid_log + valid_log)
+                middle_pressure = exp(middle_log)
+                try:
+                    middle_value = residual(middle_pressure)
+                except TurbomachineryError:
+                    raise
+                except (TypeError, ValueError, OverflowError, RuntimeError):
+                    invalid_log = middle_log
+                    continue
+                if middle_value <= 0.0:
+                    low_pressure = middle_pressure
+                    high_pressure = last_valid_pressure
+                    break
+                valid_log = middle_log
+                last_valid_pressure = middle_pressure
+            break
+        if candidate_value <= 0.0:
+            low_pressure = candidate_pressure
+            high_pressure = last_valid_pressure
+            break
+        last_valid_pressure = candidate_pressure
+
+    if low_pressure is None:
+        error = TurbomachineryError(
+            f"{prefix}_INSUFFICIENT_ENTHALPY",
+            f"{shaft_name}-pressure turbine has insufficient inlet enthalpy",
+        )
+        if domain_error is not None:
+            raise error from domain_error
+        raise error
 
     low_log = log(low_pressure)
     high_log = log(high_pressure)
