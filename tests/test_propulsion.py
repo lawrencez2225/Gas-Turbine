@@ -47,6 +47,18 @@ class InvalidExitBackend(SpyBackend):
         return replace(state, density_kg_per_m3=0.0)
 
 
+class WrongPressureBackend(SpyBackend):
+    def state_hp(self, label: str, **kwargs: object) -> FlowStation:
+        state = super().state_hp(label, **kwargs)
+        return replace(state, pressure_pa=0.9 * state.pressure_pa)
+
+
+class WrongCompositionBackend(SpyBackend):
+    def state_hp(self, label: str, **kwargs: object) -> FlowStation:
+        state = super().state_hp(label, **kwargs)
+        return replace(state, mass_fractions=(("AR", 1.0),))
+
+
 @pytest.fixture
 def gas() -> ConstantIdealGasBackend:
     return ConstantIdealGasBackend()
@@ -164,7 +176,7 @@ def test_thrust_breakdown_obeys_all_six_ledger_identities():
 
 
 def test_metrics_include_kinetic_and_choked_pressure_power_and_all_efficiency_identities():
-    core = nozzle(velocity=500.0, pressure=120_000.0, area=0.1, momentum=5_000.0, pressure_thrust=2_000.0, mass_flow=10.0)
+    core = nozzle(velocity=500.0, pressure=120_000.0, area=0.1, momentum=5_100.0, pressure_thrust=2_000.0, mass_flow=10.2)
     bypass = nozzle(velocity=300.0, pressure=100_000.0, area=0.2, momentum=6_000.0, pressure_thrust=0.0, mass_flow=20.0)
     thrust = compute_thrust_breakdown(core, bypass, inlet_air_mass_flow_kg_s=30.0, flight_velocity_m_s=200.0)
     result = compute_turbofan_metrics(fuel_air_ratio=0.02, core_air_mass_flow_kg_s=10.0,
@@ -186,7 +198,7 @@ def test_metrics_include_kinetic_and_choked_pressure_power_and_all_efficiency_id
 
 
 def test_metrics_scaling_preserves_intensive_results_and_doubles_forces_and_powers():
-    core = nozzle(velocity=500.0, pressure=120_000.0, area=.1, momentum=5_000.0, pressure_thrust=2_000.0)
+    core = nozzle(velocity=500.0, pressure=120_000.0, area=.1, momentum=5_100.0, pressure_thrust=2_000.0, mass_flow=10.2)
     bypass = nozzle(velocity=300.0, pressure=100_000.0, area=.2, momentum=6_000.0, pressure_thrust=0.0, mass_flow=20.0)
     thrust = compute_thrust_breakdown(core, bypass, inlet_air_mass_flow_kg_s=30.0, flight_velocity_m_s=200.0)
     def metrics(scale: float):
@@ -346,7 +358,7 @@ def test_static_metrics_have_exact_zero_propulsive_and_overall_efficiency() -> N
     "fuel_lhv,net_thrust,expected_code",
     [
         (1.0e6, None, "EFFICIENCY_DOMAIN"),
-        (43.0e6, 1.0e9, "EFFICIENCY_DOMAIN"),
+        (43.0e6, 1.0e9, "THRUST_LEDGER_MISMATCH"),
     ],
 )
 def test_unphysical_efficiency_domain_has_stable_error(
@@ -439,3 +451,61 @@ def test_metrics_reject_invalid_opr_and_spool_residuals() -> None:
         compute_turbofan_metrics(
             **(common | {"high_spool": spool("high", float("nan"))})
         )
+
+
+@pytest.mark.parametrize(
+    "backend_type",
+    [WrongPressureBackend, WrongCompositionBackend],
+)
+def test_backend_must_preserve_requested_exit_pressure_and_composition(
+    gas: ConstantIdealGasBackend,
+    backend_type: type[SpyBackend],
+) -> None:
+    with pytest.raises(PropulsionError) as error:
+        solve(gas, properties=backend_type(gas))
+    assert error.value.code == "NOZZLE_INVALID_EXIT_STATE"
+
+
+@pytest.mark.parametrize("mismatched_stream", ["core", "bypass"])
+def test_metrics_reject_mass_flow_ledger_mismatch(
+    mismatched_stream: str,
+) -> None:
+    core_mass = 10.0 if mismatched_stream == "core" else 10.2
+    bypass_mass = 19.0 if mismatched_stream == "bypass" else 20.0
+    core = nozzle(
+        velocity=500.0,
+        pressure=120_000.0,
+        area=0.1,
+        momentum=core_mass * 500.0,
+        pressure_thrust=2_000.0,
+        mass_flow=core_mass,
+    )
+    bypass = nozzle(
+        velocity=300.0,
+        pressure=100_000.0,
+        area=0.2,
+        momentum=bypass_mass * 300.0,
+        pressure_thrust=0.0,
+        mass_flow=bypass_mass,
+    )
+    thrust = compute_thrust_breakdown(
+        core,
+        bypass,
+        inlet_air_mass_flow_kg_s=30.0,
+        flight_velocity_m_s=200.0,
+    )
+    with pytest.raises(PropulsionError) as error:
+        compute_turbofan_metrics(
+            fuel_air_ratio=0.02,
+            core_air_mass_flow_kg_s=10.0,
+            inlet_air_mass_flow_kg_s=30.0,
+            flight_velocity_m_s=200.0,
+            fuel_lower_heating_value_j_per_kg=43e6,
+            core_nozzle=core,
+            bypass_nozzle=bypass,
+            thrust=thrust,
+            high_spool=spool("high", 0.0),
+            low_spool=spool("low", 0.0),
+            actual_overall_pressure_ratio=28.0,
+        )
+    assert error.value.code == "MASS_FLOW_LEDGER_MISMATCH"

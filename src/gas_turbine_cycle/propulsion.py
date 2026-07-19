@@ -70,6 +70,24 @@ def _composition(values: tuple[tuple[str, float], ...]) -> None:
         raise ValueError("composition must have a positive total mass fraction")
 
 
+def _close(left: float, right: float, *, relative: float = 1.0e-10) -> bool:
+    return abs(left - right) <= relative * max(1.0, abs(left), abs(right))
+
+
+def _same_composition(
+    left: tuple[tuple[str, float], ...],
+    right: tuple[tuple[str, float], ...],
+) -> bool:
+    if len(left) != len(right):
+        return False
+    left_by_species = dict(left)
+    right_by_species = dict(right)
+    return left_by_species.keys() == right_by_species.keys() and all(
+        _close(left_by_species[name], right_by_species[name])
+        for name in left_by_species
+    )
+
+
 def _total_state_inputs(inlet: FlowStation) -> None:
     if inlet.kind != "total":
         raise ValueError("nozzle inlet must be a total state")
@@ -89,6 +107,8 @@ def _valid_exit(
     velocity: float,
     *,
     expected_label: str,
+    expected_pressure_pa: float,
+    expected_composition: tuple[tuple[str, float], ...],
 ) -> None:
     try:
         if state.kind != "static":
@@ -97,6 +117,8 @@ def _valid_exit(
             raise ValueError("nozzle exit label does not match the request")
         _positive("exit temperature", state.temperature_k)
         _positive("exit pressure", state.pressure_pa)
+        if not _close(state.pressure_pa, expected_pressure_pa):
+            raise ValueError("nozzle exit pressure does not match the request")
         _finite("exit enthalpy", state.enthalpy_j_per_kg)
         _finite("exit entropy", state.entropy_j_per_kg_k)
         _positive("exit density", state.density_kg_per_m3)
@@ -104,6 +126,8 @@ def _valid_exit(
         _positive("exit cp", state.cp_j_per_kg_k)
         _positive("exit cv", state.cv_j_per_kg_k)
         _composition(state.mass_fractions)
+        if not _same_composition(state.mass_fractions, expected_composition):
+            raise ValueError("nozzle exit composition does not match the inlet")
         _positive("exit velocity", velocity)
     except (TypeError, ValueError, OverflowError) as exc:
         raise PropulsionError(
@@ -196,7 +220,13 @@ def solve_converging_nozzle(
                 kind="static",
             )
             velocity = sqrt(2.0 * energy_drop)
-            _valid_exit(exit_state, velocity, expected_label=outlet_label)
+            _valid_exit(
+                exit_state,
+                velocity,
+                expected_label=outlet_label,
+                expected_pressure_pa=pressure_pa,
+                expected_composition=inlet.mass_fractions,
+            )
             mach = velocity / exit_state.speed_of_sound_m_s
             if not isfinite(mach):
                 raise ValueError("exit Mach number is non-finite")
@@ -242,7 +272,13 @@ def solve_converging_nozzle(
         choked = True
         critical_pressure_pa = exit_pressure_pa
 
-    _valid_exit(exit_state, velocity, expected_label=outlet_label)
+    _valid_exit(
+        exit_state,
+        velocity,
+        expected_label=outlet_label,
+        expected_pressure_pa=exit_pressure_pa,
+        expected_composition=inlet.mass_fractions,
+    )
     area = mass_flow_kg_s / (exit_state.density_kg_per_m3 * velocity)
     momentum = mass_flow_kg_s * velocity
     pressure_thrust = (exit_pressure_pa - ambient_pressure_pa) * area
@@ -316,13 +352,41 @@ def compute_turbofan_metrics(
         _finite(name, value)
     if thrust.net_thrust_n <= 0.0:
         raise PropulsionError("NON_POSITIVE_NET_THRUST", "net thrust must be positive")
+    expected_thrust = compute_thrust_breakdown(
+        core_nozzle,
+        bypass_nozzle,
+        inlet_air_mass_flow_kg_s=inlet_air_mass_flow_kg_s,
+        flight_velocity_m_s=flight_velocity_m_s,
+    )
+    for field in (
+        "gross_momentum_thrust_n",
+        "pressure_thrust_n",
+        "gross_thrust_n",
+        "ram_drag_n",
+        "net_momentum_thrust_n",
+        "net_thrust_n",
+    ):
+        if not _close(getattr(thrust, field), getattr(expected_thrust, field)):
+            raise PropulsionError(
+                "THRUST_LEDGER_MISMATCH",
+                "supplied thrust ledger does not close",
+            )
+    expected_core_gas_flow = core_air_mass_flow_kg_s * (1.0 + fuel_air_ratio)
+    expected_bypass_flow = inlet_air_mass_flow_kg_s - core_air_mass_flow_kg_s
+    if not _close(core_nozzle.mass_flow_kg_s, expected_core_gas_flow) or not _close(
+        bypass_nozzle.mass_flow_kg_s, expected_bypass_flow
+    ):
+        raise PropulsionError(
+            "MASS_FLOW_LEDGER_MISMATCH",
+            "core or bypass mass-flow ledger does not close",
+        )
     fuel_mass_flow = fuel_air_ratio * core_air_mass_flow_kg_s
     fuel_chemical_power = fuel_mass_flow * fuel_lower_heating_value_j_per_kg
     if fuel_chemical_power <= 0.0 or not isfinite(fuel_chemical_power):
         raise PropulsionError("NON_POSITIVE_FUEL_CHEMICAL_POWER", "fuel chemical power must be positive")
     core_velocity = core_nozzle.exit_velocity_m_s
     bypass_velocity = bypass_nozzle.exit_velocity_m_s
-    core_gas_mass_flow = core_air_mass_flow_kg_s * (1.0 + fuel_air_ratio)
+    core_gas_mass_flow = core_nozzle.mass_flow_kg_s
     jet_power = (
         0.5 * (
             core_gas_mass_flow * core_velocity**2
