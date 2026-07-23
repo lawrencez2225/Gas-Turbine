@@ -7,7 +7,11 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from gas_turbine_cycle.exports import csv_bytes, figure_bytes
+from gas_turbine_cycle.exports import csv_bytes, figure_bytes, json_bytes
+from gas_turbine_cycle.turbofan import solve_turbofan
+from gas_turbine_cycle.turbofan_figures import matplotlib_station_conditions
+from gas_turbine_cycle.turbofan_models import TurbofanInputs
+from tests.turbofan_fakes import ConstantIdealGasBackend, StubCombustionBackend
 
 
 @pytest.fixture
@@ -54,3 +58,36 @@ def test_csv_bytes_is_excel_friendly_utf8_with_no_index() -> None:
     text = payload.decode("utf-8-sig")
     assert text.splitlines()[0] == "\u72b6\u6001,temperature_K"
     assert not text.splitlines()[0].startswith(",")
+
+def test_json_bytes_is_deterministic_utf8_and_rejects_nan() -> None:
+    payload = json_bytes({"\u6a21\u578b": "\u53cc\u8f6c\u5b50\u5206\u6392\u6da1\u6247", "OPR": 30.0})
+    text = payload.decode("utf-8")
+
+    assert '"\u6a21\u578b": "\u53cc\u8f6c\u5b50\u5206\u6392\u6da1\u6247"' in text
+    assert text.index('"OPR"') < text.index('"\u6a21\u578b"')
+    with pytest.raises(ValueError):
+        json_bytes({"invalid": float("nan")})
+    with pytest.raises(TypeError, match="mapping"):
+        json_bytes(["not", "a", "mapping"])
+
+
+def test_turbofan_paper_figure_exports_at_600_dpi() -> None:
+    result = solve_turbofan(
+        TurbofanInputs(),
+        air_properties=ConstantIdealGasBackend(),
+        combustion=StubCombustionBackend(
+            gas=ConstantIdealGasBackend(cp_j_per_kg_k=1_150.0, gamma=1.33)
+        ),
+    )
+    figure = matplotlib_station_conditions(result)
+
+    try:
+        payload = figure_bytes(figure, "png")
+        with Image.open(BytesIO(payload)) as image:
+            horizontal_dpi, vertical_dpi = image.info["dpi"]
+            assert image.width > 4_000
+    finally:
+        plt.close(figure)
+
+    assert horizontal_dpi == pytest.approx(600.0, rel=0.01)
+    assert vertical_dpi == pytest.approx(600.0, rel=0.01)

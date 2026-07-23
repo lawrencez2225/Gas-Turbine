@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from io import BytesIO
 
 import pandas as pd
@@ -38,3 +40,17 @@ def csv_bytes(data: pd.DataFrame) -> bytes:
     if not isinstance(data, pd.DataFrame):
         raise TypeError("csv export data must be a pandas DataFrame")
     return data.to_csv(index=False).encode("utf-8-sig")
+
+
+def json_bytes(data: Mapping[str, object]) -> bytes:
+    """Serialize a mapping as deterministic strict UTF-8 JSON."""
+
+    if not isinstance(data, Mapping):
+        raise TypeError("JSON export data must be a mapping")
+    return json.dumps(
+        data,
+        ensure_ascii=False,
+        indent=2,
+        sort_keys=True,
+        allow_nan=False,
+    ).encode("utf-8")
