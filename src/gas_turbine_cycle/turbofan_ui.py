@@ -95,7 +95,7 @@ def station_table(result: TurbofanResult) -> pd.DataFrame:
                 "speed_of_sound_m_per_s": station.speed_of_sound_m_s,
                 "cp_kJ_per_kg_K": station.cp_j_per_kg_k / 1_000.0,
                 "cv_kJ_per_kg_K": station.cv_j_per_kg_k / 1_000.0,
-                "gamma": station.gamma,
+                "gamma_dimensionless": station.gamma,
             }
         )
     return pd.DataFrame(rows)
@@ -117,7 +117,7 @@ def spool_table(result: TurbofanResult) -> pd.DataFrame:
                 "delivered_shaft_power_MW": balance.delivered_shaft_power_j_per_kg_core_air * scale_to_mw,
                 "mechanical_loss_MW": balance.mechanical_loss_j_per_kg_core_air * scale_to_mw,
                 "residual_power_MW": balance.residual_j_per_kg_core_air * scale_to_mw,
-                "relative_residual": balance.relative_residual,
+                "relative_residual_dimensionless": balance.relative_residual,
             }
         )
     return pd.DataFrame(rows)
@@ -140,13 +140,13 @@ def nozzle_table(result: TurbofanResult) -> pd.DataFrame:
             {
                 "nozzle": nozzle.name,
                 "mass_flow_kg_per_s": nozzle.mass_flow_kg_s,
-                "efficiency": nozzle.efficiency,
+                "efficiency_dimensionless": nozzle.efficiency,
                 "choked": nozzle.choked,
                 "inlet_pressure_kPa": nozzle.inlet.pressure_pa / 1_000.0,
                 "critical_pressure_kPa": critical_pressure,
                 "exit_pressure_kPa": exit_pressure,
                 "exit_velocity_m_per_s": nozzle.exit_velocity_m_s,
-                "exit_mach_number": nozzle.exit_mach_number,
+                "exit_mach_number_dimensionless": nozzle.exit_mach_number,
                 "exit_area_m2": nozzle.exit_area_m2,
                 "gross_momentum_thrust_kN": nozzle.gross_momentum_thrust_n / 1_000.0,
                 "pressure_thrust_kN": nozzle.pressure_thrust_n / 1_000.0,
@@ -227,8 +227,8 @@ def equilibrium_species_table(combustion: CombustionResult) -> pd.DataFrame:
         rows.append(
             {
                 "species": species,
-                "mole_fraction": mole_fraction,
-                "mass_fraction": mass_fraction,
+                "mole_fraction_mol_per_mol": mole_fraction,
+                "mass_fraction_kg_per_kg": mass_fraction,
                 "mole_percent": mole_fraction * 100.0,
                 "mass_percent": mass_fraction * 100.0,
             }
@@ -258,7 +258,7 @@ def finite_rate_table(result: FiniteRateResult) -> pd.DataFrame:
     for point, (wet, dry, emission) in zip(result.points, filtered_points, strict=True):
         row: dict[str, Any] = {
             "residence_time_s": point.residence_time_s,
-            "primary_air_fraction": point.primary_air_fraction,
+            "primary_air_fraction_kg_per_kg": point.primary_air_fraction,
             "primary_temperature_K": point.primary_temperature_k,
             "diluted_temperature_K": point.diluted_temperature_k,
             "heat_release_rate_W_per_m3": point.heat_release_rate_w_per_m3,

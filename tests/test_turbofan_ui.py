@@ -72,7 +72,7 @@ def test_station_table_preserves_standard_order_and_explicit_units(
         "speed_of_sound_m_per_s",
         "cp_kJ_per_kg_K",
         "cv_kJ_per_kg_K",
-        "gamma",
+        "gamma_dimensionless",
     } <= set(frame.columns)
     row = frame.loc[frame["station"] == "3"].iloc[0]
     assert row["pressure_kPa"] == pytest.approx(
@@ -88,7 +88,10 @@ def test_spool_nozzle_and_thrust_tables_close_engine_ledgers(solved_result) -> N
     assert tuple(spools["spool"]) == ("high", "low")
     assert tuple(nozzles["nozzle"]) == ("core", "bypass")
     assert "turbine_gas_power_MW" in spools
+    assert "relative_residual_dimensionless" in spools
     assert "gross_momentum_thrust_kN" in nozzles
+    assert "efficiency_dimensionless" in nozzles
+    assert "exit_mach_number_dimensionless" in nozzles
     assert spools.loc[0, "turbine_gas_power_MW"] == pytest.approx(
         solved_result.high_spool.turbine_gas_power_j_per_kg_core_air
         * solved_result.inputs.core_air_mass_flow_kg_s
@@ -127,8 +130,8 @@ def test_equilibrium_species_table_omits_unsupported_nox_family(
     assert tuple(frame["species"]) == ("N2", "CO")
     assert "NO" not in set(frame["species"])
     assert {
-        "mole_fraction",
-        "mass_fraction",
+        "mole_fraction_mol_per_mol",
+        "mass_fraction_kg_per_kg",
         "mole_percent",
         "mass_percent",
     } <= set(frame.columns)
@@ -168,6 +171,7 @@ def test_finite_rate_table_unions_species_and_preserves_reaction_details() -> No
 
     frame = finite_rate_table(result)
 
+    assert "primary_air_fraction_kg_per_kg" in frame
     assert tuple(frame["residence_time_s"]) == (1.0e-3, 2.0e-3)
     assert {"wet_CO_ppm", "dry_CO_ppm", "dry_NOx_ppm"} <= set(frame.columns)
     assert np.isnan(frame.loc[1, "dry_CO_ppm"])
@@ -215,4 +219,3 @@ def test_table_module_is_pure_and_does_not_run_models() -> None:
     assert "streamlit" not in source
     assert "solve_turbofan" not in source
     assert "solve_finite_rate" not in source
-
