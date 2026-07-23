@@ -2,21 +2,36 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+import numpy as np
 import streamlit as st
 
-from .combustion import CanteraCombustionBackend
+from .combustion import CanteraCombustionBackend, solve_finite_rate
+from .exports import csv_bytes, figure_bytes, json_bytes
 from .mechanisms import MECHANISM_INSTALL_COMMAND, MechanismMissingError, resolve_mechanism
 from .turbofan import solve_turbofan
+from .turbofan_analysis import altitude_mach_map, bpr_fpr_map, opr_tit_map
 from .turbofan_figures import (
+    matplotlib_equilibrium_species,
+    matplotlib_spool_balance,
+    matplotlib_station_conditions,
+    matplotlib_thrust_breakdown,
+    matplotlib_turbofan_map,
     plotly_equilibrium_species,
+    plotly_finite_rate,
     plotly_nozzle_operating_points,
     plotly_spool_power,
     plotly_station_conditions,
     plotly_thrust_waterfall,
+    plotly_turbofan_map,
 )
-from .turbofan_models import TurbofanInputs, TurbofanResult
+from .turbofan_models import TurbofanInputs, TurbofanMapData, TurbofanResult
 from .turbofan_ui import (
     equilibrium_species_table,
+    finite_rate_table,
+    input_assumptions_payload,
+    map_table,
     metrics_table,
     nozzle_table,
     spool_table,
@@ -44,6 +59,40 @@ PLOTLY_CONFIG = {
     "scrollZoom": True,
     "toImageButtonOptions": {"format": "png", "scale": 2},
 }
+MapKind = Literal["bpr_fpr", "opr_tit", "altitude_mach"]
+
+
+def _session_signature(
+    inputs: TurbofanInputs,
+    mechanism_choice: str,
+) -> tuple[TurbofanInputs, str]:
+    return inputs, mechanism_choice
+
+
+def _finite_rate_signature(
+    inputs: TurbofanInputs,
+    mechanism_choice: str,
+    primary_phi: float,
+    residence_time_ms: float,
+) -> tuple[tuple[TurbofanInputs, str], float, float]:
+    return (
+        _session_signature(inputs, mechanism_choice),
+        float(primary_phi),
+        float(residence_time_ms),
+    )
+
+
+def _map_signature(
+    inputs: TurbofanInputs,
+    mechanism_choice: str,
+    map_kind: MapKind,
+    resolution: int,
+) -> tuple[tuple[TurbofanInputs, str], MapKind, int]:
+    return (
+        _session_signature(inputs, mechanism_choice),
+        map_kind,
+        int(resolution),
+    )
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
@@ -54,6 +103,27 @@ def _cached_turbofan(
     mechanism = resolve_mechanism(mechanism_choice)
     backend = CanteraCombustionBackend(mechanism)
     return solve_turbofan(inputs, combustion=backend)
+
+
+@st.cache_data(show_spinner=False, max_entries=12)
+def _cached_turbofan_map(
+    inputs: TurbofanInputs,
+    mechanism_choice: str,
+    map_kind: MapKind,
+    resolution: int,
+) -> TurbofanMapData:
+    mechanism = resolve_mechanism(mechanism_choice)
+    backend = CanteraCombustionBackend(mechanism)
+    dispatch = {
+        "bpr_fpr": bpr_fpr_map,
+        "opr_tit": opr_tit_map,
+        "altitude_mach": altitude_mach_map,
+    }
+    return dispatch[map_kind](
+        inputs,
+        resolution=resolution,
+        combustion=backend,
+    )
 
 
 def _apply_preset() -> None:
@@ -351,6 +421,8 @@ def render_turbofan_dashboard() -> None:
     )
     metric_columns[5].metric("总效率", f"{result.metrics.overall_efficiency:.2%}")
 
+    current_finite_rate_result = None
+    current_map_result = None
     tabs = st.tabs(TAB_LABELS)
     with tabs[0]:
         st.plotly_chart(
@@ -406,13 +478,237 @@ def render_turbofan_dashboard() -> None:
                 "当前备用机理不含 NOx 化学；界面不会生成虚假 NOx 数据。"
             )
 
+        primary_phi = st.slider(
+            "主燃区局部当量比",
+            0.5,
+            1.2,
+            0.8,
+            0.05,
+            key="tf_primary_phi",
+        )
+        residence_time_ms = st.slider(
+            "最大名义停留时间 / ms",
+            0.1,
+            50.0,
+            2.0,
+            0.1,
+            key="tf_residence_ms",
+        )
+        finite_signature = _finite_rate_signature(
+            inputs,
+            mechanism_choice,
+            primary_phi,
+            residence_time_ms,
+        )
+        if st.session_state.get("tf_finite_rate_signature") != finite_signature:
+            st.session_state.pop("tf_finite_rate_result", None)
+            st.session_state.pop("tf_finite_rate_signature", None)
+        if st.button(
+            "运行有限速率化学",
+            type="primary",
+            key="tf_run_finite_rate",
+        ):
+            residence_times = tuple(
+                np.geomspace(
+                    1.0e-4,
+                    float(residence_time_ms) / 1000.0,
+                    31,
+                )
+            )
+            st.session_state["tf_finite_rate_result"] = solve_finite_rate(
+                result.combustion,
+                inlet_air=result.station("3"),
+                local_equivalence_ratio=float(primary_phi),
+                residence_times_s=residence_times,
+            )
+            st.session_state["tf_finite_rate_signature"] = finite_signature
+        if st.session_state.get("tf_finite_rate_signature") == finite_signature:
+            current_finite_rate_result = st.session_state.get(
+                "tf_finite_rate_result"
+            )
+        if current_finite_rate_result is not None:
+            st.plotly_chart(
+                plotly_finite_rate(current_finite_rate_result),
+                width="stretch",
+                config=PLOTLY_CONFIG,
+            )
+            st.dataframe(
+                finite_rate_table(current_finite_rate_result),
+                hide_index=True,
+            )
+            st.caption(current_finite_rate_result.disclaimer)
+            st.caption(
+                "停留时间为名义值；稳态反应器质量可能与其平衡初始化状态略有差异。"
+            )
+            if current_finite_rate_result.issues:
+                st.warning("；".join(current_finite_rate_result.issues))
+
     with tabs[4]:
         st.info(
             "二维参数研究只在用户点击运行按钮后计算，普通页面重绘不会启动网格求解。"
         )
+        map_labels = {
+            "BPR / FPR": "bpr_fpr",
+            "OPR / TIT": "opr_tit",
+            "高度 / Mach": "altitude_mach",
+        }
+        selected_map_label = st.selectbox(
+            "参数图类型",
+            tuple(map_labels),
+            key="tf_map_kind",
+        )
+        resolution = st.select_slider(
+            "网格分辨率",
+            options=(21, 31, 41, 61),
+            value=31,
+            key="tf_map_resolution",
+        )
+        metric_labels = {
+            "净推力": "net_thrust_kn",
+            "比推力": "specific_thrust_n_per_kg_s",
+            "TSFC": "tsfc_kg_per_kn_h",
+        }
+        selected_metric_label = st.selectbox(
+            "参数图指标",
+            tuple(metric_labels),
+            key="tf_map_metric",
+        )
+        selected_metric = metric_labels[selected_metric_label]
+        map_kind = map_labels[selected_map_label]
+        map_signature = _map_signature(
+            inputs,
+            mechanism_choice,
+            map_kind,
+            int(resolution),
+        )
+        if st.session_state.get("tf_map_signature") != map_signature:
+            st.session_state.pop("tf_map_result", None)
+            st.session_state.pop("tf_map_signature", None)
+        if st.button(
+            "运行参数研究",
+            type="primary",
+            key="tf_run_map",
+        ):
+            with st.spinner(f"正在计算 {resolution}×{resolution} 参数图…"):
+                st.session_state["tf_map_result"] = _cached_turbofan_map(
+                    inputs,
+                    mechanism_choice,
+                    map_kind,
+                    int(resolution),
+                )
+            st.session_state["tf_map_signature"] = map_signature
+        if st.session_state.get("tf_map_signature") == map_signature:
+            current_map_result = st.session_state.get("tf_map_result")
+        if current_map_result is not None:
+            st.plotly_chart(
+                plotly_turbofan_map(
+                    current_map_result,
+                    metric=selected_metric,
+                ),
+                width="stretch",
+                config=PLOTLY_CONFIG,
+            )
+            st.dataframe(map_table(current_map_result), hide_index=True)
+            st.json(dict(current_map_result.issue_counts))
 
     with tabs[5]:
         st.info("论文图使用 Matplotlib；PNG 导出固定为 600 dpi。")
+        paper_choices = {
+            "站位温度与压力": (
+                lambda: matplotlib_station_conditions(result),
+                "turbofan_stations",
+            ),
+            "推力分解": (
+                lambda: matplotlib_thrust_breakdown(result),
+                "turbofan_thrust",
+            ),
+            "双转子功率平衡": (
+                lambda: matplotlib_spool_balance(result),
+                "turbofan_spools",
+            ),
+            "平衡燃烧组分": (
+                lambda: matplotlib_equilibrium_species(result.combustion),
+                "equilibrium_species",
+            ),
+        }
+        if current_map_result is not None:
+            paper_choices["参数研究"] = (
+                lambda: matplotlib_turbofan_map(
+                    current_map_result,
+                    metric=selected_metric,
+                ),
+                "turbofan_map",
+            )
+
+        selected_paper = st.selectbox(
+            "论文图类型",
+            tuple(paper_choices),
+            key="tf_paper_choice",
+        )
+        paper_factory, stem = paper_choices[selected_paper]
+        paper_figure = paper_factory()
+        st.pyplot(paper_figure)
+        png = figure_bytes(paper_figure, "png", dpi=600)
+        svg = figure_bytes(paper_figure, "svg", dpi=600)
+        pdf = figure_bytes(paper_figure, "pdf", dpi=600)
+        st.download_button(
+            "下载 PNG（600 dpi）",
+            data=png,
+            file_name=f"{stem}.png",
+            mime="image/png",
+            key="tf_download_png",
+        )
+        st.download_button(
+            "下载 SVG",
+            data=svg,
+            file_name=f"{stem}.svg",
+            mime="image/svg+xml",
+            key="tf_download_svg",
+        )
+        st.download_button(
+            "下载 PDF",
+            data=pdf,
+            file_name=f"{stem}.pdf",
+            mime="application/pdf",
+            key="tf_download_pdf",
+        )
+
+        assumptions = input_assumptions_payload(inputs)
+        assumptions["mechanism_key"] = mechanism_choice
+        st.download_button(
+            "下载输入与假设 JSON",
+            data=json_bytes(assumptions),
+            file_name="turbofan_inputs.json",
+            mime="application/json",
+            key="tf_download_inputs",
+        )
+
+        research_tables = {
+            "turbofan_stations.csv": station_table(result),
+            "turbofan_spools.csv": spool_table(result),
+            "turbofan_nozzles.csv": nozzle_table(result),
+            "turbofan_thrust.csv": thrust_table(result),
+            "turbofan_metrics.csv": metrics_table(result),
+            "equilibrium_species.csv": equilibrium_species_table(
+                result.combustion
+            ),
+        }
+        if current_finite_rate_result is not None:
+            research_tables["finite_rate_screening.csv"] = finite_rate_table(
+                current_finite_rate_result
+            )
+        if current_map_result is not None:
+            research_tables["turbofan_parameter_map.csv"] = map_table(
+                current_map_result
+            )
+        for index, (filename, frame) in enumerate(research_tables.items()):
+            st.download_button(
+                f"下载 {filename}",
+                data=csv_bytes(frame),
+                file_name=filename,
+                mime="text/csv",
+                key=f"tf_download_csv_{index}",
+            )
 
 
 __all__ = ["render_turbofan_dashboard"]
