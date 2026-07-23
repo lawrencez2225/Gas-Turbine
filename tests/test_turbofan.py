@@ -67,6 +67,16 @@ def test_turbofan_closes_spools_and_thrust_accounts() -> None:
     assert result.metrics.tsfc_kg_per_kn_h > 0.0
 
 
+def test_real_default_turbofan_closes_both_spool_ledgers_below_one_ppb() -> None:
+    result = solve_turbofan(TurbofanInputs())
+
+    assert result.valid, result.issues
+    assert result.high_spool is not None
+    assert result.low_spool is not None
+    assert abs(result.high_spool.relative_residual) < 1.0e-9
+    assert abs(result.low_spool.relative_residual) < 1.0e-9
+
+
 def test_spool_power_pressure_loss_and_property_ledgers() -> None:
     result = solve_with_fakes(TurbofanInputs())
 

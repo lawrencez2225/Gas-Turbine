@@ -31,6 +31,9 @@ FINITE_RATE_DISCLAIMER = (
     "Idealized perfectly stirred primary zone followed by adiabatic dilution; "
     "results are mechanism- and residence-time-sensitive."
 )
+_HP_ENTHALPY_ABSOLUTE_TOLERANCE_J_PER_KG = 1.0e-7
+_HP_ENTHALPY_RELATIVE_TOLERANCE = 1.0e-12
+_HP_MAX_REFINEMENT_ITERATIONS = 8
 
 
 def composition_tuple(
@@ -447,7 +450,25 @@ class CanteraCombustionBackend:
     ) -> FlowStation:
         """Construct an HP state without changing its chemical composition."""
         self._set_frozen_mass_fractions(mass_fractions)
-        self._gas.HP = enthalpy_j_per_kg, pressure_pa
+        enthalpy_tolerance = max(
+            _HP_ENTHALPY_ABSOLUTE_TOLERANCE_J_PER_KG,
+            _HP_ENTHALPY_RELATIVE_TOLERANCE
+            * abs(enthalpy_j_per_kg),
+        )
+        for _ in range(_HP_MAX_REFINEMENT_ITERATIONS):
+            self._gas.HP = enthalpy_j_per_kg, pressure_pa
+            actual_enthalpy = float(self._gas.enthalpy_mass)
+            if not all(
+                isfinite(value)
+                for value in (actual_enthalpy, self._gas.T, self._gas.P)
+            ) or self._gas.T <= 0.0 or self._gas.P <= 0.0:
+                raise ValueError("Cantera returned an invalid HP state")
+            if abs(actual_enthalpy - enthalpy_j_per_kg) <= enthalpy_tolerance:
+                break
+        else:
+            raise ValueError(
+                "Cantera HP state did not converge to the requested enthalpy"
+            )
         return self._station(label, kind, mass_fractions)
 
     def state_sp(
