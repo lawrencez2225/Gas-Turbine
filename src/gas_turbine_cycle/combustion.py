@@ -367,11 +367,19 @@ def solve_finite_rate(
                 )
             )
 
+    result_issues = tuple(
+        dict.fromkeys(
+            issue
+            for point in points
+            for issue in point.issues
+        )
+    )
     return FiniteRateResult(
         points=tuple(points),
         mechanism_key=mechanism.key,
         supports_nox=mechanism.supports_nox,
         disclaimer=FINITE_RATE_DISCLAIMER,
+        issues=result_issues,
     )
 
 

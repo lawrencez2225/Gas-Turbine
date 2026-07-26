@@ -468,7 +468,7 @@ def test_reported_species_omits_nox_family_when_unsupported() -> None:
     assert forbidden.isdisjoint(mass)
 
 
-def test_finite_rate_records_per_point_cantera_failure(
+def test_finite_rate_aggregates_unique_point_failure_codes(
     monkeypatch,
     gri30_mechanism: MechanismSpec,
     inlet,
@@ -499,9 +499,14 @@ def test_finite_rate_records_per_point_cantera_failure(
         equilibrium,
         inlet_air=inlet,
         local_equivalence_ratio=0.8,
-        residence_times_s=(2.0e-3,),
+        residence_times_s=(2.0e-3, 3.0e-3),
     )
 
-    assert len(result.points) == 1
-    assert result.points[0].residence_time_s == pytest.approx(2.0e-3)
-    assert result.points[0].issues == ("FINITE_RATE_NOT_CONVERGED",)
+    assert tuple(point.residence_time_s for point in result.points) == pytest.approx(
+        (2.0e-3, 3.0e-3)
+    )
+    assert all(
+        point.issues == ("FINITE_RATE_NOT_CONVERGED",)
+        for point in result.points
+    )
+    assert result.issues == ("FINITE_RATE_NOT_CONVERGED",)

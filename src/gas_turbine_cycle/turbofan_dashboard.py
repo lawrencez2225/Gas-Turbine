@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Sequence
 
 import numpy as np
 import streamlit as st
@@ -26,7 +26,14 @@ from .turbofan_figures import (
     plotly_thrust_waterfall,
     plotly_turbofan_map,
 )
-from .turbofan_models import TurbofanInputs, TurbofanMapData, TurbofanResult
+from .turbofan_models import (
+    CombustionResult,
+    FiniteRateResult,
+    FlowStation,
+    TurbofanInputs,
+    TurbofanMapData,
+    TurbofanResult,
+)
 from .turbofan_ui import (
     equilibrium_species_table,
     finite_rate_table,
@@ -60,6 +67,7 @@ PLOTLY_CONFIG = {
     "toImageButtonOptions": {"format": "png", "scale": 2},
 }
 MapKind = Literal["bpr_fpr", "opr_tit", "altitude_mach"]
+FiniteRateSignature = tuple[tuple[TurbofanInputs, str], float, float]
 
 
 def _session_signature(
@@ -74,12 +82,41 @@ def _finite_rate_signature(
     mechanism_choice: str,
     primary_phi: float,
     residence_time_ms: float,
-) -> tuple[tuple[TurbofanInputs, str], float, float]:
+) -> FiniteRateSignature:
     return (
         _session_signature(inputs, mechanism_choice),
         float(primary_phi),
         float(residence_time_ms),
     )
+
+
+def _run_finite_rate_workspace(
+    equilibrium: CombustionResult,
+    *,
+    inlet_air: FlowStation,
+    local_equivalence_ratio: float,
+    residence_times_s: Sequence[float],
+    signature: FiniteRateSignature,
+) -> FiniteRateResult | None:
+    st.session_state.pop("tf_finite_rate_result", None)
+    st.session_state.pop("tf_finite_rate_signature", None)
+    try:
+        finite_rate = solve_finite_rate(
+            equilibrium,
+            inlet_air=inlet_air,
+            local_equivalence_ratio=local_equivalence_ratio,
+            residence_times_s=residence_times_s,
+        )
+    except Exception as exc:
+        st.error(
+            "有限速率化学求解失败；发动机设计点结果仍可继续使用。"
+            f"（{type(exc).__name__}: {exc}）"
+        )
+        return None
+
+    st.session_state["tf_finite_rate_result"] = finite_rate
+    st.session_state["tf_finite_rate_signature"] = signature
+    return finite_rate
 
 
 def _map_signature(
@@ -515,13 +552,13 @@ def render_turbofan_dashboard() -> None:
                     31,
                 )
             )
-            st.session_state["tf_finite_rate_result"] = solve_finite_rate(
+            _run_finite_rate_workspace(
                 result.combustion,
                 inlet_air=result.station("3"),
                 local_equivalence_ratio=float(primary_phi),
                 residence_times_s=residence_times,
+                signature=finite_signature,
             )
-            st.session_state["tf_finite_rate_signature"] = finite_signature
         if st.session_state.get("tf_finite_rate_signature") == finite_signature:
             current_finite_rate_result = st.session_state.get(
                 "tf_finite_rate_result"

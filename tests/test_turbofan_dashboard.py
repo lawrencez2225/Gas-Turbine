@@ -3,6 +3,7 @@
 import ast
 from pathlib import Path
 
+import gas_turbine_cycle.turbofan_dashboard as dashboard
 from gas_turbine_cycle.turbofan_dashboard import (
     _finite_rate_signature,
     _map_signature,
@@ -31,6 +32,74 @@ def test_expensive_result_signatures_include_local_settings() -> None:
     mapped = _map_signature(inputs, "hychem-a2-nox", "bpr_fpr", 31)
     assert _map_signature(inputs, "hychem-a2-nox", "opr_tit", 31) != mapped
     assert _map_signature(inputs, "hychem-a2-nox", "bpr_fpr", 41) != mapped
+
+
+def test_finite_rate_workspace_failure_clears_stale_state_and_reports_error(
+    monkeypatch,
+) -> None:
+    signature = _finite_rate_signature(
+        TurbofanInputs(), "hychem-a2-nox", 0.8, 2.0
+    )
+    stale_result = object()
+    session_state = {
+        "tf_finite_rate_result": stale_result,
+        "tf_finite_rate_signature": signature,
+    }
+    error_messages: list[str] = []
+
+    def failing_solver(*_args, **_kwargs):
+        raise RuntimeError("forced chemistry failure")
+
+    monkeypatch.setattr(dashboard.st, "session_state", session_state)
+    monkeypatch.setattr(dashboard.st, "error", error_messages.append)
+    monkeypatch.setattr(dashboard, "solve_finite_rate", failing_solver)
+
+    outcome = dashboard._run_finite_rate_workspace(
+        equilibrium=object(),
+        inlet_air=object(),
+        local_equivalence_ratio=0.8,
+        residence_times_s=(1.0e-4, 2.0e-3),
+        signature=signature,
+    )
+
+    assert outcome is None
+    assert "tf_finite_rate_result" not in session_state
+    assert "tf_finite_rate_signature" not in session_state
+    assert len(error_messages) == 1
+    assert "有限速率化学求解失败" in error_messages[0]
+    assert "发动机设计点结果仍可继续使用" in error_messages[0]
+
+
+def test_finite_rate_workspace_success_records_result_and_signature(
+    monkeypatch,
+) -> None:
+    signature = _finite_rate_signature(
+        TurbofanInputs(), "hychem-a2-nox", 0.8, 2.0
+    )
+    expected_result = object()
+    session_state: dict[str, object] = {}
+    error_messages: list[str] = []
+
+    monkeypatch.setattr(dashboard.st, "session_state", session_state)
+    monkeypatch.setattr(dashboard.st, "error", error_messages.append)
+    monkeypatch.setattr(
+        dashboard,
+        "solve_finite_rate",
+        lambda *_args, **_kwargs: expected_result,
+    )
+
+    outcome = dashboard._run_finite_rate_workspace(
+        equilibrium=object(),
+        inlet_air=object(),
+        local_equivalence_ratio=0.8,
+        residence_times_s=(1.0e-4, 2.0e-3),
+        signature=signature,
+    )
+
+    assert outcome is expected_result
+    assert session_state["tf_finite_rate_result"] is expected_result
+    assert session_state["tf_finite_rate_signature"] == signature
+    assert error_messages == []
 
 
 def test_every_figure_bytes_call_sets_600_dpi() -> None:
