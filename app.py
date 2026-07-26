@@ -133,6 +133,19 @@ def _issue_text(result: CycleResult) -> str:
     return "\uff1b".join(translations.get(issue, issue) for issue in result.issues)
 
 
+model_mode = st.sidebar.radio(
+    "分析模型",
+    ("简单 Brayton 循环", "双转子分排涡扇"),
+    index=0,
+    key="analysis_model",
+)
+if model_mode == "双转子分排涡扇":
+    from gas_turbine_cycle.turbofan_dashboard import render_turbofan_dashboard
+
+    render_turbofan_dashboard()
+    st.stop()
+
+
 with st.sidebar:
     st.header("\u5de5\u51b5\u53c2\u6570")
     with st.form("cycle_inputs", border=False):
