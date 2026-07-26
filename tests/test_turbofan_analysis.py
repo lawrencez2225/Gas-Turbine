@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import gas_turbine_cycle.turbofan_analysis as analysis
+from gas_turbine_cycle.atmosphere import resolve_ambient
 from gas_turbine_cycle.turbofan_analysis import (
     altitude_mach_map,
     bpr_fpr_map,
@@ -118,6 +119,52 @@ def test_other_maps_orient_candidate_fields_and_metadata() -> None:
         (0.0, 15_000.0),
         (0.9, 15_000.0),
     ]
+
+
+def test_map_ambient_modes_keep_manual_design_sweeps_but_use_isa_for_altitude() -> None:
+    seen_modes = []
+
+    def ambient_sensitive_solver(candidate, **_kwargs):
+        seen_modes.append(candidate.ambient_mode)
+        ambient = resolve_ambient(candidate)
+        return SimpleNamespace(
+            valid=True,
+            issues=(),
+            thrust=SimpleNamespace(net_thrust_n=ambient.pressure_pa),
+            metrics=SimpleNamespace(
+                specific_thrust_n_per_kg_s=1.0,
+                tsfc_kg_per_kn_h=1.0,
+            ),
+        )
+
+    manual_inputs = TurbofanInputs(
+        ambient_mode="manual",
+        manual_ambient_temperature_k=300.0,
+        manual_ambient_pressure_pa=90_000.0,
+    )
+    bpr_fpr_map(
+        manual_inputs,
+        bypass_ratios=[8.0],
+        fan_pressure_ratios=[1.5],
+        solver=ambient_sensitive_solver,
+    )
+    opr_tit_map(
+        manual_inputs,
+        overall_pressure_ratios=[30.0],
+        turbine_inlet_temperatures_k=[1_700.0],
+        solver=ambient_sensitive_solver,
+    )
+    altitude_map = altitude_mach_map(
+        manual_inputs,
+        altitudes_m=[0.0, 15_000.0],
+        flight_mach_numbers=[0.0],
+        solver=ambient_sensitive_solver,
+    )
+
+    assert seen_modes == ["manual", "manual", "isa", "isa"]
+    assert altitude_map.net_thrust_kn[:, 0] == pytest.approx(
+        [101.325, 12.045], rel=5e-4
+    )
 
 
 def test_invalid_cells_are_nan_and_valid_thrust_is_converted_to_kn() -> None:

@@ -204,7 +204,7 @@ def altitude_mach_map(
     combustion: CombustionBackend | None = None,
     solver: Solver = solve_turbofan,
 ) -> TurbofanMapData:
-    """Map altitude (rows) against flight Mach number (columns)."""
+    """Map altitude against Mach using ISA, regardless of design-point ambient mode."""
     _validate_base_inputs(base_inputs)
     checked_resolution = _validate_resolution(resolution)
     x_values = _axis(
@@ -222,7 +222,7 @@ def altitude_mach_map(
         resolution=checked_resolution,
     )
     return _parametric_map(
-        base_inputs,
+        replace(base_inputs, ambient_mode="isa"),
         kind="altitude_mach",
         x_name="flight_mach",
         y_name="altitude_m",
