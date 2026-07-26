@@ -29,7 +29,7 @@ def figure_bytes(figure: Figure, fmt: str, dpi: int = 600) -> bytes:
         dpi=dpi,
         bbox_inches="tight",
         facecolor="white",
-        metadata={"Creator": "Variable-property Brayton-cycle dashboard"},
+        metadata={"Creator": "Gas Turbine Cycle research dashboard"},
     )
     return buffer.getvalue()
 

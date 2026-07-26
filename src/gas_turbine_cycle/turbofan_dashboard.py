@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal, Sequence
 
+import matplotlib.pyplot as plt
 import numpy as np
 import streamlit as st
+from matplotlib.figure import Figure
 
 from .combustion import CanteraCombustionBackend, solve_finite_rate
 from .exports import csv_bytes, figure_bytes, json_bytes
-from .mechanisms import MECHANISM_INSTALL_COMMAND, MechanismMissingError, resolve_mechanism
+from .mechanisms import (
+    MECHANISM_INSTALL_COMMAND,
+    MechanismMissingError,
+    mechanism_metadata,
+    resolve_mechanism,
+)
 from .turbofan import solve_turbofan
 from .turbofan_analysis import altitude_mach_map, bpr_fpr_map, opr_tit_map
 from .turbofan_figures import (
@@ -68,6 +76,7 @@ PLOTLY_CONFIG = {
 }
 MapKind = Literal["bpr_fpr", "opr_tit", "altitude_mach"]
 FiniteRateSignature = tuple[tuple[TurbofanInputs, str], float, float]
+PublicationSignature = tuple[tuple[TurbofanInputs, str], str, str | None, int | None]
 
 
 def _session_signature(
@@ -129,6 +138,99 @@ def _map_signature(
         _session_signature(inputs, mechanism_choice),
         map_kind,
         int(resolution),
+    )
+
+
+def _publication_signature(
+    inputs: TurbofanInputs,
+    mechanism_choice: str,
+    stem: str,
+    selected_metric: str,
+    map_result: TurbofanMapData | object | None,
+) -> PublicationSignature:
+    is_map = stem == "turbofan_map"
+    return (
+        _session_signature(inputs, mechanism_choice),
+        stem,
+        selected_metric if is_map else None,
+        id(map_result) if is_map and map_result is not None else None,
+    )
+
+
+def _prepare_publication_workspace(
+    *,
+    requested: bool,
+    signature: PublicationSignature | tuple[object, ...],
+    factory: Callable[[], Figure],
+    stem: str,
+) -> dict[str, str | bytes] | None:
+    """Build and serialize one selected paper figure only on explicit request."""
+
+    signature_key = "tf_publication_signature"
+    files_key = "tf_publication_files"
+    if st.session_state.get(signature_key) != signature:
+        st.session_state.pop(signature_key, None)
+        st.session_state.pop(files_key, None)
+    if not requested:
+        prepared = st.session_state.get(files_key)
+        return prepared if isinstance(prepared, dict) else None
+
+    st.session_state.pop(signature_key, None)
+    st.session_state.pop(files_key, None)
+    figure = factory()
+    try:
+        prepared: dict[str, str | bytes] = {
+            "stem": stem,
+            "png": figure_bytes(figure, "png", dpi=600),
+            "svg": figure_bytes(figure, "svg", dpi=600),
+            "pdf": figure_bytes(figure, "pdf", dpi=600),
+        }
+    finally:
+        plt.close(figure)
+    st.session_state[files_key] = prepared
+    st.session_state[signature_key] = signature
+    return prepared
+
+
+def _render_dashboard_assumptions(inputs: TurbofanInputs) -> None:
+    st.caption(
+        "UI-enforced study limit: core airflow 5-200 kg/s. Fuel temperature "
+        f"remains {inputs.fuel_temperature_k:g} K as the TurbofanInputs "
+        "fixed/default assumption (300 K unless code-level inputs are supplied); "
+        "there is no fuel-temperature widget."
+    )
+
+
+def _render_combustion_provenance(mechanism_choice: str) -> None:
+    metadata = mechanism_metadata(mechanism_choice)
+    st.markdown(f"**Selected mechanism:** {metadata.display_name}")
+    st.markdown(
+        f"**Chemistry:** {metadata.chemistry_scope}; {metadata.chemistry_model}; "
+        f"{metadata.species_count} species / "
+        f"{metadata.cantera_reaction_objects} Cantera reaction objects."
+    )
+    if metadata.includes_ntc_low_temperature_chemistry:
+        st.caption("This mechanism includes low-temperature chemistry.")
+    else:
+        st.caption("This mechanism has no NTC low-temperature chemistry.")
+    if metadata.official_source_url is not None:
+        st.caption(f"Official source: {metadata.official_source_url}")
+    if metadata.citation is not None:
+        st.caption(f"Citation: {metadata.citation}")
+    if not metadata.supports_nox or not metadata.is_jet_a_hychem:
+        st.warning(
+            "Selected fallback is nDodecane-Reitz: no NOx chemistry; "
+            "not Jet-A HyChem."
+        )
+    limits = metadata.scientific_limits
+    certification = (
+        "certification emissions"
+        if limits.certification_emissions
+        else "not certification emissions"
+    )
+    st.warning(
+        f"Model output: {limits.model_output}; {certification}. "
+        "Excluded physics: " + "; ".join(limits.excluded_physics) + "."
     )
 
 
@@ -423,6 +525,7 @@ def _issues_text(issues: tuple[str, ...]) -> str:
 
 def render_turbofan_dashboard() -> None:
     inputs, mechanism_choice = _render_sidebar_inputs()
+    _render_dashboard_assumptions(inputs)
     st.title("双转子分排涡扇推进与燃烧分析")
     st.caption(
         "变比热物性 · 双转子功率匹配 · 双收敛喷管 · "
@@ -514,6 +617,8 @@ def render_turbofan_dashboard() -> None:
             st.warning(
                 "当前备用机理不含 NOx 化学；界面不会生成虚假 NOx 数据。"
             )
+
+        _render_combustion_provenance(mechanism_choice)
 
         primary_phi = st.slider(
             "主燃区局部当量比",
@@ -683,35 +788,57 @@ def render_turbofan_dashboard() -> None:
             key="tf_paper_choice",
         )
         paper_factory, stem = paper_choices[selected_paper]
-        paper_figure = paper_factory()
-        st.pyplot(paper_figure)
-        png = figure_bytes(paper_figure, "png", dpi=600)
-        svg = figure_bytes(paper_figure, "svg", dpi=600)
-        pdf = figure_bytes(paper_figure, "pdf", dpi=600)
-        st.download_button(
-            "下载 PNG（600 dpi）",
-            data=png,
-            file_name=f"{stem}.png",
-            mime="image/png",
-            key="tf_download_png",
+        publication_signature = _publication_signature(
+            inputs,
+            mechanism_choice,
+            stem,
+            selected_metric,
+            current_map_result,
         )
-        st.download_button(
-            "下载 SVG",
-            data=svg,
-            file_name=f"{stem}.svg",
-            mime="image/svg+xml",
-            key="tf_download_svg",
+        prepare_requested = st.button(
+            "准备论文图与下载文件",
+            type="primary",
+            key="tf_prepare_publication",
         )
-        st.download_button(
-            "下载 PDF",
-            data=pdf,
-            file_name=f"{stem}.pdf",
-            mime="application/pdf",
-            key="tf_download_pdf",
-        )
+        try:
+            prepared = _prepare_publication_workspace(
+                requested=prepare_requested,
+                signature=publication_signature,
+                factory=paper_factory,
+                stem=stem,
+            )
+        except Exception as exc:
+            st.error(f"Publication preparation failed: {type(exc).__name__}: {exc}")
+            prepared = None
+        if (
+            prepared is not None
+            and st.session_state.get("tf_publication_signature")
+            == publication_signature
+        ):
+            st.image(prepared["png"], caption=selected_paper)
+            st.download_button(
+                "下载 PNG（600 dpi）",
+                data=prepared["png"],
+                file_name=f"{stem}.png",
+                mime="image/png",
+                key="tf_download_png",
+            )
+            st.download_button(
+                "下载 SVG",
+                data=prepared["svg"],
+                file_name=f"{stem}.svg",
+                mime="image/svg+xml",
+                key="tf_download_svg",
+            )
+            st.download_button(
+                "下载 PDF",
+                data=prepared["pdf"],
+                file_name=f"{stem}.pdf",
+                mime="application/pdf",
+                key="tf_download_pdf",
+            )
 
-        assumptions = input_assumptions_payload(inputs)
-        assumptions["mechanism_key"] = mechanism_choice
+        assumptions = input_assumptions_payload(inputs, mechanism_choice)
         st.download_button(
             "下载输入与假设 JSON",
             data=json_bytes(assumptions),

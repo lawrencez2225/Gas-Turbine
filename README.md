@@ -60,6 +60,44 @@ conda run --no-capture-output -n gas-turbine-cycle python -m streamlit run app.p
 - 实际循环与理想循环对比，并显示热效率、净比功、压气机耗功、涡轮做功和背功比等指标。
 - 支持导出计算数据 CSV，以及论文图 PNG（600 dpi）、SVG 和 PDF。
 
+## 涡扇设计点模型、机理出处与研究边界
+
+涡扇模式是一个一维、双转子、分排高涵道涡扇设计点模型。高压轴连接 HPC/HPT，低压轴连接风扇/LPT；核心流与涵道流分别通过收敛喷管排出。界面分为六个工作区：`发动机总览`、`推力与喷管`、`双转子功率`、`燃烧化学`、`参数研究`、`论文图与导出`。
+
+核心与涵道喷管分别判断临界流，并在当前设计点由质量流量反求所需出口面积。这个面积是设计点结果，不是给定固定几何后的非设计点匹配；模型也没有真实风扇、压气机或涡轮特性图、转速线、喘振边界或固定喷管面积匹配。
+
+### 燃烧机理 provenance
+
+仪表盘和 `turbofan_inputs.json` 使用同一份结构化机理/模型元数据：
+
+- `Stanford HyChem A2 / POSF10325`：高温气相化学；`HyChem v2 plus Glarborg NOx chemistry`；71 个物种、538 个 Cantera reaction objects；不含 NTC 低温化学。官方来源：<https://web.stanford.edu/group/haiwanglab/HyChem/pages/download_cantera.html>。
+- HyChem 引用：C. Saggese et al., A physics-based approach to modeling real-fuel combustion chemistry - V. NOx formation from a typical Jet A, Combustion and Flame 212 (2020) 270-278.
+- `nDodecane-Reitz`：Cantera 内置回退机理；没有 NOx chemistry，且不是 Jet-A HyChem。选择回退机理时，界面和导出不会生成或暗示 NOx 结果。
+
+有限速率输出只代表 `homogeneous-reactor, mechanism-level trend`，不是 certification emissions。模型明确排除以下物理过程：
+
+- spray/atomization；
+- droplet evaporation；
+- spatial mixing；
+- combustor/flame-tube flow field；
+- wall heat transfer。
+
+此外，整机模型不包含固定几何/完整非设计点匹配、真实部件特性图、引气、涡轮冷却、附件功率、泄漏、喷雾/CFD 或适航与排放认证级预测。
+
+### UI 强制的研究范围与固定假设
+
+以下是仪表盘和公共参数研究/有限速率入口采用的 **UI-enforced study limits**，用于限定当前研究界面，不表示普适物理有效域，也不取代代码级输入校验：
+
+- 高度 0–15,000 m，飞行 Mach 数 0–0.9；
+- 核心空气流量 **5–200 kg/s**，涵道比 0–20；
+- FPR 1.01–2.2，OPR 2–60，TIT 1,000–1,800 K；
+- 主燃区局部当量比 0.5–1.2，名义停留时间 0.1–50 ms；
+- 参数图分辨率 21、31、41 或 61。
+
+仪表盘没有燃油温度控件。燃油温度保留为 `TurbofanInputs` 的 fixed/default assumption：默认 **300 K**；只有代码级构造 `TurbofanInputs` 时才可显式提供其他值。该假设会显示在界面并写入输入/假设 JSON。
+
+有限速率扫描中的停留时间是名义值：它是反应器质量/质量流率目标；稳态求解后的反应器质量可能与平衡初始化状态略有差异，因此不能把该数值解释为真实燃烧室内每个流体微团的精确停留时间。相同说明会写入输入/假设 JSON。
+
 ## 离线运行与科学边界
 
 环境成功创建并安装所需的可选机理后，可以断开网络再启动仪表板。运行期完全离线：项目运行时不会下载数据，也不会调用网络服务。请保留完整项目目录、`gas-turbine-cycle` Conda 环境和本地 `.local/mechanisms` 目录。

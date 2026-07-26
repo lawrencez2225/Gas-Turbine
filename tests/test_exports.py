@@ -49,6 +49,20 @@ def test_png_export_defaults_to_600_dpi(simple_figure) -> None:
     assert vertical_dpi == pytest.approx(600.0, rel=0.01)
 
 
+def test_figure_metadata_uses_neutral_project_creator() -> None:
+    recorded: dict[str, object] = {}
+
+    class RecordingFigure:
+        def savefig(self, _buffer, **kwargs):
+            recorded.update(kwargs)
+
+    figure_bytes(RecordingFigure(), "png")
+
+    assert recorded["metadata"] == {
+        "Creator": "Gas Turbine Cycle research dashboard"
+    }
+
+
 def test_csv_bytes_is_excel_friendly_utf8_with_no_index() -> None:
     frame = pd.DataFrame({"\u72b6\u6001": ["1", "2"], "temperature_K": [288.15, 600.0]})
 

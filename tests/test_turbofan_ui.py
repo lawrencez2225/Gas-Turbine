@@ -44,7 +44,7 @@ def solved_result():
     )
 
 
-def test_input_payload_is_flat_json_ready_and_uses_si_names() -> None:
+def test_input_payload_is_strict_json_ready_and_uses_si_names() -> None:
     inputs = TurbofanInputs(overall_pressure_ratio=42.0)
 
     payload = input_assumptions_payload(inputs)
@@ -53,6 +53,34 @@ def test_input_payload_is_flat_json_ready_and_uses_si_names() -> None:
     assert payload["unit_system"] == "SI"
     assert payload["overall_pressure_ratio"] == pytest.approx(42.0)
     assert payload["core_air_mass_flow_kg_s"] == pytest.approx(50.0)
+    json.dumps(payload, allow_nan=False)
+
+
+def test_input_payload_includes_mechanism_and_explicit_study_assumptions() -> None:
+    payload = input_assumptions_payload(
+        TurbofanInputs(fuel_temperature_k=315.0), "ndodecane-reitz"
+    )
+
+    assert payload["mechanism"]["display_name"] == "nDodecane-Reitz"
+    assert payload["mechanism"]["scientific_limits"]["excluded_physics"] == [
+        "spray/atomization",
+        "droplet evaporation",
+        "spatial mixing",
+        "combustor/flame-tube flow field",
+        "wall heat transfer",
+    ]
+    assumptions = payload["study_assumptions"]
+    assert assumptions["fuel_temperature"] == {
+        "value_k": 315.0,
+        "default_k": 300.0,
+        "dashboard_control": False,
+        "source": "TurbofanInputs fixed/default assumption",
+    }
+    assert assumptions["nominal_residence_time"]["is_nominal"] is True
+    assert "reactor mass" in assumptions["nominal_residence_time"]["reason"]
+    limits = assumptions["ui_enforced_research_domain_limits"]
+    assert limits["core_air_mass_flow_kg_s"] == [5.0, 200.0]
+    assert limits["note"].startswith("UI-enforced study limits")
     json.dumps(payload, allow_nan=False)
 
 

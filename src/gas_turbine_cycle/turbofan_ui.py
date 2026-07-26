@@ -13,6 +13,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 
+from .mechanisms import MechanismChoice, mechanism_metadata_payload
 from .turbofan_models import (
     CombustionResult,
     FiniteRateResult,
@@ -61,14 +62,50 @@ def _ordered_species(*compositions: Iterable[tuple[str, float]]) -> tuple[str, .
     return tuple(names)
 
 
-def input_assumptions_payload(inputs: TurbofanInputs) -> dict[str, object]:
-    """Return the design inputs as a flat, strict-JSON-ready SI payload."""
+def input_assumptions_payload(
+    inputs: TurbofanInputs,
+    mechanism_choice: MechanismChoice = "hychem-a2-nox",
+) -> dict[str, object]:
+    """Return design inputs, mechanism provenance, and study assumptions."""
 
     if not isinstance(inputs, TurbofanInputs):
         raise TypeError("inputs must be a TurbofanInputs instance")
     payload: dict[str, object] = {
         "model": "two-spool separate-flow turbofan",
         "unit_system": "SI",
+        "mechanism": mechanism_metadata_payload(mechanism_choice),
+        "study_assumptions": {
+            "fuel_temperature": {
+                "value_k": inputs.fuel_temperature_k,
+                "default_k": 300.0,
+                "dashboard_control": False,
+                "source": "TurbofanInputs fixed/default assumption",
+            },
+            "nominal_residence_time": {
+                "is_nominal": True,
+                "reason": (
+                    "Residence time is the nominal reactor mass/throughput target; "
+                    "steady reactor mass can differ slightly from its "
+                    "equilibrium-initialized state."
+                ),
+            },
+            "ui_enforced_research_domain_limits": {
+                "note": (
+                    "UI-enforced study limits; public solver code-level inputs "
+                    "remain subject to their documented validation contracts."
+                ),
+                "altitude_m": [0.0, 15_000.0],
+                "flight_mach": [0.0, 0.9],
+                "core_air_mass_flow_kg_s": [5.0, 200.0],
+                "bypass_ratio": [0.0, 20.0],
+                "fan_pressure_ratio": [1.01, 2.2],
+                "overall_pressure_ratio": [2.0, 60.0],
+                "turbine_inlet_temperature_k": [1_000.0, 1_800.0],
+                "local_equivalence_ratio": [0.5, 1.2],
+                "nominal_residence_time_s": [1.0e-4, 5.0e-2],
+                "map_resolution": [21, 31, 41, 61],
+            },
+        },
     }
     payload.update({field.name: getattr(inputs, field.name) for field in fields(inputs)})
     return payload

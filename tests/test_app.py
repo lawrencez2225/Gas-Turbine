@@ -45,7 +45,10 @@ def test_turbofan_expensive_workflows_are_explicit_buttons() -> None:
     labels = {button.label for button in app.button}
     assert "运行有限速率化学" in labels
     assert "运行参数研究" in labels
-    assert any("PNG（600 dpi）" in button.label for button in app.download_button)
+    assert "准备论文图与下载文件" in labels
+    assert not any(
+        "PNG（600 dpi）" in button.label for button in app.download_button
+    )
 
 
 def test_dashboard_switches_to_six_turbofan_workspaces() -> None:
