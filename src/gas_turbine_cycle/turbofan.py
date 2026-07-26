@@ -38,6 +38,10 @@ from .turbomachinery import (
 
 
 _PROPERTY_METHODS = ("state_tp", "state_hp", "state_sp")
+_MASS_BALANCE_RESIDUAL_LIMIT = 1.0e-12
+_ELEMENT_BALANCE_RESIDUAL_LIMIT = 1.0e-8
+_ENERGY_BALANCE_RESIDUAL_LIMIT = 1.0e-7
+_SPOOL_POWER_RESIDUAL_LIMIT = 1.0e-9
 
 
 def _ordered_stations(stations: dict[str, FlowStation]) -> dict[str, FlowStation]:
@@ -254,6 +258,25 @@ def solve_turbofan(
             or combustion_result.fuel_lower_heating_value_j_per_kg <= 0.0
         ):
             return invalid("COMBUSTION_EQUILIBRIUM_FAILED")
+        for residual, limit, issue in (
+            (
+                combustion_result.normalized_mass_residual,
+                _MASS_BALANCE_RESIDUAL_LIMIT,
+                "MASS_BALANCE_RESIDUAL",
+            ),
+            (
+                combustion_result.normalized_element_residual,
+                _ELEMENT_BALANCE_RESIDUAL_LIMIT,
+                "ELEMENT_BALANCE_RESIDUAL",
+            ),
+            (
+                combustion_result.normalized_energy_residual,
+                _ENERGY_BALANCE_RESIDUAL_LIMIT,
+                "ENERGY_BALANCE_RESIDUAL",
+            ),
+        ):
+            if not isfinite(residual) or abs(residual) >= limit:
+                return invalid(issue)
 
         station_4 = replace(combustion_result.outlet, label="4")
         stations["4"] = station_4
@@ -271,6 +294,11 @@ def solve_turbofan(
             outlet_label="45",
         )
         stations["45"] = station_45
+        if (
+            not isfinite(high_spool.relative_residual)
+            or abs(high_spool.relative_residual) >= _SPOOL_POWER_RESIDUAL_LIMIT
+        ):
+            return invalid("SPOOL_POWER_RESIDUAL")
 
         fan_work = (1.0 + inputs.bypass_ratio) * (
             station_13.enthalpy_j_per_kg - station_2.enthalpy_j_per_kg
@@ -286,6 +314,11 @@ def solve_turbofan(
             outlet_label="5",
         )
         stations["5"] = station_5
+        if (
+            not isfinite(low_spool.relative_residual)
+            or abs(low_spool.relative_residual) >= _SPOOL_POWER_RESIDUAL_LIMIT
+        ):
+            return invalid("SPOOL_POWER_RESIDUAL")
 
         station_7 = apply_adiabatic_pressure_recovery(
             station_5,

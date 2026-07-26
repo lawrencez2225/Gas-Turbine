@@ -1,9 +1,10 @@
 """Contracts and integration tests for the complete turbofan solver."""
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
+import gas_turbine_cycle.turbofan as turbofan_module
 from gas_turbine_cycle.turbofan import solve_turbofan
 from gas_turbine_cycle.turbofan_models import (
     CombustionResult,
@@ -23,6 +24,26 @@ def solve_with_fakes(inputs: TurbofanInputs):
             gas=ConstantIdealGasBackend(cp_j_per_kg_k=1150.0, gamma=1.33),
         ),
     )
+
+
+class ResidualCombustionBackend:
+    """Return a complete deterministic result with one injected residual."""
+
+    def __init__(self, residual_name: str, residual_value: float) -> None:
+        self._delegate = StubCombustionBackend(
+            fuel_air_ratio=0.025,
+            gas=ConstantIdealGasBackend(cp_j_per_kg_k=1150.0, gamma=1.33),
+        )
+        self.gas = self._delegate.gas
+        self._residual_name = residual_name
+        self._residual_value = residual_value
+
+    def solve_equilibrium(self, *args, **kwargs) -> CombustionResult:
+        result = self._delegate.solve_equilibrium(*args, **kwargs)
+        return replace(
+            result,
+            **{self._residual_name: self._residual_value},
+        )
 
 
 def test_turbofan_defaults_match_approved_design_point() -> None:
@@ -75,6 +96,76 @@ def test_real_default_turbofan_closes_both_spool_ledgers_below_one_ppb() -> None
     assert result.low_spool is not None
     assert abs(result.high_spool.relative_residual) < 1.0e-9
     assert abs(result.low_spool.relative_residual) < 1.0e-9
+
+
+@pytest.mark.parametrize(
+    ("residual_name", "residual_value", "expected_issue"),
+    (
+        ("normalized_mass_residual", 1.0e-12, "MASS_BALANCE_RESIDUAL"),
+        ("normalized_mass_residual", float("nan"), "MASS_BALANCE_RESIDUAL"),
+        ("normalized_element_residual", 1.0e-8, "ELEMENT_BALANCE_RESIDUAL"),
+        ("normalized_element_residual", float("inf"), "ELEMENT_BALANCE_RESIDUAL"),
+        ("normalized_energy_residual", 1.0e-7, "ENERGY_BALANCE_RESIDUAL"),
+        ("normalized_energy_residual", float("-inf"), "ENERGY_BALANCE_RESIDUAL"),
+    ),
+)
+def test_combustion_balance_residuals_are_rejected(
+    residual_name: str,
+    residual_value: float,
+    expected_issue: str,
+) -> None:
+    result = solve_turbofan(
+        TurbofanInputs(),
+        air_properties=ConstantIdealGasBackend(),
+        combustion=ResidualCombustionBackend(
+            residual_name,
+            residual_value,
+        ),
+    )
+
+    assert not result.valid
+    assert result.issues == (expected_issue,)
+    assert tuple(result.stations) == ("0", "2", "13", "25", "3")
+    assert result.combustion is not None
+    assert result.high_spool is None
+    assert result.metrics is None
+
+
+@pytest.mark.parametrize(
+    ("spool_name", "relative_residual"),
+    (
+        ("high", 1.0e-9),
+        ("low", -1.0e-9),
+        ("high", float("nan")),
+        ("low", float("inf")),
+    ),
+)
+def test_spool_balance_residuals_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    spool_name: str,
+    relative_residual: float,
+) -> None:
+    real_expand_turbine_for_load = turbofan_module.expand_turbine_for_load
+
+    def expand_with_bad_balance(*args, **kwargs):
+        outlet, balance = real_expand_turbine_for_load(*args, **kwargs)
+        if kwargs["shaft_name"] == spool_name:
+            balance = replace(balance, relative_residual=relative_residual)
+        return outlet, balance
+
+    monkeypatch.setattr(
+        turbofan_module,
+        "expand_turbine_for_load",
+        expand_with_bad_balance,
+    )
+
+    result = solve_with_fakes(TurbofanInputs())
+
+    assert not result.valid
+    assert result.issues == ("SPOOL_POWER_RESIDUAL",)
+    balance = result.high_spool if spool_name == "high" else result.low_spool
+    assert balance is not None
+    assert result.metrics is None
 
 
 def test_spool_power_pressure_loss_and_property_ledgers() -> None:
