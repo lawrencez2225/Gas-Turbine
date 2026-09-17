@@ -343,6 +343,8 @@ def map_table(data: TurbofanMapData) -> pd.DataFrame:
         raise ValueError("map metric arrays must match the map grid shape")
 
     issue_counts = dict(data.issue_counts)
+    if data.point_issues and len(data.point_issues) != x_values.size*y_values.size:
+        raise ValueError("point issues must match the map grid")
     x_unit = _AXIS_UNITS.get(data.x_name, "-")
     y_unit = _AXIS_UNITS.get(data.y_name, "-")
     rows = []
@@ -359,6 +361,7 @@ def map_table(data: TurbofanMapData) -> pd.DataFrame:
                 "y_value": float(y_value),
                 "valid": valid,
                 "issue_mask": not valid,
+                "point_issues": ";".join(data.point_issues[row_index*x_values.size+column_index]) if data.point_issues else "",
                 "issue_counts_json": json.dumps(
                     {} if valid else issue_counts, allow_nan=False, sort_keys=True
                 ),

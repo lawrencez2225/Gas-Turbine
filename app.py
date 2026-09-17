@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
 
 import numpy as np
 import pandas as pd
@@ -136,7 +137,7 @@ def _issue_text(result: CycleResult) -> str:
 model_mode = st.sidebar.radio(
     "分析模型",
     ("简单 Brayton 循环", "双转子分排涡扇"),
-    index=0,
+    index=1 if os.environ.get("GTCYCLE_MODEL") == "full" else 0,
     key="analysis_model",
 )
 if model_mode == "双转子分排涡扇":

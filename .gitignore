@@ -21,5 +21,6 @@ htmlcov/
 output/
 tmp/
 .local/mechanisms/
+.local/scans/
 .superpowers/
 docs/superpowers/plans/

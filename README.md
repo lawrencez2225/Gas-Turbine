@@ -1,6 +1,6 @@
 # 变比热燃气轮机布雷顿循环科研仪表板
 
-本项目是一个可在 Windows 上完全离线运行的 Streamlit 科研计算工具。热物性由 CoolProp 的 `HEOS::Air` 模型计算，交互分析使用 Plotly，论文级静态图使用 Matplotlib。
+本项目是一个安装后可完全离线运行的 Streamlit 科研计算工具。已在 Windows 本机测试，提供 Mac/Linux 启动入口和跨平台 CI 配置（本机未完成 Mac 实机验证）。热物性由 CoolProp 的 `HEOS::Air` 模型计算，交互分析使用 Plotly，论文级静态图使用 Matplotlib。
 
 ## 一次性安装（此步骤可以联网）
 
@@ -28,13 +28,23 @@ conda run -n gas-turbine-cycle python scripts/install_hychem.py --verify-only
 
 ## 启动
 
-现在只需输入一个短命令：
+首次更新启动入口（在完整版目录，只更新本项目、不重装依赖）：
 
 ```powershell
-gtcycle
+conda activate gas-turbine-cycle
+python -m pip install --no-deps --no-build-isolation -e .
 ```
 
-它会自动调用 gas-turbine-cycle Conda 环境并打开本地仪表板。
+激活环境后，用短命令选择版本：
+
+```powershell
+gtcycle-full
+gtcycle-simple
+```
+
+`gtcycle-full` 启动完整版；`gtcycle-simple` 自动查找同仓库的 main 工作目录并启动简单版，不切换分支、不改动文件。`gtcycle` 是完整版的兼容入口。每次启动会明确绑定对应目录的源代码，避免共享环境中的 editable 安装串版。仅克隆完整版而没有 main 工作目录时，可用 `gtcycle-simple --project "简单版目录"` 指定；不存在的目录会明确报错。
+
+检查实际绑定的目录（不启动服务器）：`gtcycle-full --doctor`、`gtcycle-simple --doctor`。
 
 最方便的方式是双击：
 
@@ -45,10 +55,38 @@ start_dashboard.bat
 也可以在项目目录中执行：
 
 ```powershell
-conda run --no-capture-output -n gas-turbine-cycle python -m streamlit run app.py --server.headless false
+.\gtcycle.cmd
 ```
 
 启动后，默认浏览器会打开本地 Streamlit 页面。页面地址通常为 `http://localhost:8501`。程序只在本机运行；关闭启动窗口或按 `Ctrl+C` 即可停止。
+
+Mac/Linux：进入对应项目目录，在已初始化 Conda 的终端运行 `bash start_dashboard.command`；或者激活环境后运行上述短命令。不同版本同时启动时给第二个入口加 `--server.port 8502`。Matplotlib 使用 Agg 后端，不依赖桌面绘图窗口。
+
+## 验证、算例与参数扫描
+
+- **验证与算例对比**：点击“运行标准工况验证”，查看静止、巡航、低风扇压比三种定比热基准的 75 项误差。参考计算独立于数值部件求解器，说明见 [验证边界](docs/verification.md)。通过不代表真实发动机性能或化学排放精度经过实验验证。
+- **保存/恢复**：在“论文图与导出”中命名并保存算例 JSON；在侧栏“恢复已保存算例”上传并应用。JSON 包含全部输入、机理选择、网格设置、当量比和停留时间。旧的 `turbofan_inputs.json` 是假设报告，不能冒充新版算例导入。
+- **资料包**：ZIP 包含版本化算例、当前结果 CSV、已准备的论文图；PNG 仍为 600 dpi。记录 UTC、Git 提交和脏工作区标记、源代码与机理 SHA-256、实际依赖版本。不记录本机用户名或绝对目录，不包含机理文件。
+- **对比**：选择 2–6 个 JSON，点击重新计算；各算例使用当前安装的代码/机理，历史输出不直接参与比较。可下载对比 CSV。
+- **扫描**：点击运行后显示已计算/无效/未计算数量及速度。可“停止并保留进度”，再运行继续；单进程在后台线程执行，2/4 进程使用独立机理实例。停止会等待当前小批次结束（每进程最多 4 点），不会强制杀死化学求解。
+- 断点在 `.local/scans`，仅本地保存且不进入 Git。更换代码、依赖、机理或参数会生成不同断点。未完成的网格不能作为完整论文图导出；可单独下载已完成点。无解点保留各自错误代码。
+- 参数研究仍是多个独立设计点，不是同一台固定几何发动机的非设计点运行图。
+
+## 依赖快照与自动检查
+
+`environment.yml` 保留兼容版本范围；`requirements-tested.txt` 固定本机验证过的直接依赖版本，但不声称是跨平台完整锁文件。
+
+精确 Windows 环境快照是 `dependencies/conda-win-64.lock` 与 `dependencies/pip-win-64.lock`，只适用于 win-64。需要复建独立环境时：
+
+```powershell
+conda create -n gas-turbine-repro --file dependencies/conda-win-64.lock
+conda run -n gas-turbine-repro python -m pip install -r dependencies/pip-win-64.lock
+conda run -n gas-turbine-repro python -m pip install --no-deps --no-build-isolation -e .
+```
+
+这些步骤可联网；运行仍离线。机理需按前文单独安装/校验。日常启动脚本默认原环境名称，新建环境请先激活后使用 `gtcycle-full`。
+
+`.github/workflows/tests.yml` 配置 Windows、macOS、Linux 的测试、真实机理与多进程一致性检查；只有推送到 GitHub 后才会运行，配置存在不等于云端测试已通过。
 
 ## 主要功能
 
@@ -62,7 +100,7 @@ conda run --no-capture-output -n gas-turbine-cycle python -m streamlit run app.p
 
 ## 涡扇设计点模型、机理出处与研究边界
 
-涡扇模式是一个一维、双转子、分排高涵道涡扇设计点模型。高压轴连接 HPC/HPT，低压轴连接风扇/LPT；核心流与涵道流分别通过收敛喷管排出。界面分为六个工作区：`发动机总览`、`推力与喷管`、`双转子功率`、`燃烧化学`、`参数研究`、`论文图与导出`。
+涡扇模式是一个一维、双转子、分排高涵道涡扇设计点模型。高压轴连接 HPC/HPT，低压轴连接风扇/LPT；核心流与涵道流分别通过收敛喷管排出。界面分为七个工作区：`发动机总览`、`推力与喷管`、`双转子功率`、`燃烧化学`、`参数研究`、`论文图与导出`、`验证与算例对比`。
 
 核心与涵道喷管分别判断临界流，并在当前设计点由质量流量反求所需出口面积。这个面积是设计点结果，不是给定固定几何后的非设计点匹配；模型也没有真实风扇、压气机或涡轮特性图、转速线、喘振边界或固定喷管面积匹配。
 
@@ -94,7 +132,7 @@ conda run --no-capture-output -n gas-turbine-cycle python -m streamlit run app.p
 - 主燃区局部当量比 0.5–1.2，名义停留时间 0.1–50 ms；
 - 参数图分辨率 21、31、41 或 61。
 
-仪表盘没有燃油温度控件。燃油温度保留为 `TurbofanInputs` 的 fixed/default assumption：默认 **300 K**；只有代码级构造 `TurbofanInputs` 时才可显式提供其他值。该假设会显示在界面并写入输入/假设 JSON。
+仪表盘没有燃油温度控件。燃油温度保留为 `TurbofanInputs` 的 fixed/default assumption：默认 **300 K**；代码级输入或导入算例可提供其他值（算例导入接受 200–500 K，并保留该值）。该假设会显示在界面并写入输入/假设 JSON。
 
 有限速率扫描中的停留时间是名义值：它是反应器质量/质量流率目标；稳态求解后的反应器质量可能与平衡初始化状态略有差异，因此不能把该数值解释为真实燃烧室内每个流体微团的精确停留时间。相同说明会写入输入/假设 JSON。
 

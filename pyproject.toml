@@ -10,6 +10,8 @@ requires-python = ">=3.12,<3.13"
 
 [project.scripts]
 gtcycle = "gas_turbine_cycle.cli:main"
+gtcycle-full = "gas_turbine_cycle.cli:main"
+gtcycle-simple = "gas_turbine_cycle.cli:simple_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

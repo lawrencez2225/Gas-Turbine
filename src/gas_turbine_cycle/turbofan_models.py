@@ -267,3 +267,4 @@ class TurbofanMapData:
     tsfc_kg_per_kn_h: object
     valid_mask: object
     issue_counts: tuple[tuple[str, int], ...]
+    point_issues: tuple[Issues, ...] = ()

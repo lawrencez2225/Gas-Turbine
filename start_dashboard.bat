@@ -1,5 +1,8 @@
 @echo off
 setlocal
+set "PYTHONPATH=%~dp0src"
+set "MPLBACKEND=Agg"
+set "GTCYCLE_MODEL=full"
 
 cd /d "%~dp0"
 if errorlevel 1 (

@@ -12,6 +12,8 @@ from matplotlib.figure import Figure
 
 from .combustion import CanteraCombustionBackend, solve_finite_rate
 from .exports import csv_bytes, figure_bytes, json_bytes
+from .research_ui import case_import_sidebar, case_export_panel, comparison_panel, verification_panel
+from .scan_ui import scan_controls
 from .mechanisms import (
     MECHANISM_INSTALL_COMMAND,
     MechanismMissingError,
@@ -68,6 +70,7 @@ TAB_LABELS = (
     "燃烧化学",
     "参数研究",
     "论文图与导出",
+    "验证与算例对比",
 )
 PLOTLY_CONFIG = {
     "displaylogo": False,
@@ -280,7 +283,7 @@ def _apply_preset() -> None:
 
 
 def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
-    defaults = TurbofanInputs()
+    defaults = st.session_state.get("tf_case_hidden_inputs", TurbofanInputs())
     with st.sidebar:
         st.header("涡扇设计点")
         st.selectbox(
@@ -502,6 +505,8 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
             bypass_duct_pressure_recovery=float(bypass_duct_recovery),
             core_nozzle_efficiency=float(core_nozzle_efficiency),
             bypass_nozzle_efficiency=float(bypass_nozzle_efficiency),
+            fuel_temperature_k=defaults.fuel_temperature_k,
+            fuel_lhv_j_per_kg=defaults.fuel_lhv_j_per_kg,
         ),
         MECHANISM_KEYS[mechanism_label],
     )
@@ -524,7 +529,17 @@ def _issues_text(issues: tuple[str, ...]) -> str:
 
 
 def render_turbofan_dashboard() -> None:
+    st.markdown(
+        '<style>[data-testid="stMetricValue"] {font-size: clamp(1.1rem, 2.2vw, 2rem);}</style>',
+        unsafe_allow_html=True,
+    )
+    case_import_sidebar()
     inputs, mechanism_choice = _render_sidebar_inputs()
+    old_scan = st.session_state.get("tf_scan_signature")
+    if old_scan and old_scan[0] != _session_signature(inputs, mechanism_choice):
+        job = st.session_state.get("tf_scan_job")
+        if job is not None:
+            job.cancel()
     _render_dashboard_assumptions(inputs)
     st.title("双转子分排涡扇推进与燃烧分析")
     st.caption(
@@ -545,16 +560,19 @@ def render_turbofan_dashboard() -> None:
 
     assert result.metrics is not None
     assert result.thrust is not None
-    metric_columns = st.columns(6)
+    metric_columns = st.columns(3) + st.columns(3)
     metric_columns[0].metric(
-        "净推力", f"{result.thrust.net_thrust_n / 1000:.2f} kN"
+        "净推力", f"{result.thrust.net_thrust_n / 1000:.2f}"
     )
+    metric_columns[0].caption("kN")
     metric_columns[1].metric(
-        "比推力", f"{result.metrics.specific_thrust_n_per_kg_s:.2f} N/(kg/s)"
+        "比推力", f"{result.metrics.specific_thrust_n_per_kg_s:.2f}"
     )
+    metric_columns[1].caption("N/(kg/s)")
     metric_columns[2].metric(
-        "TSFC", f"{result.metrics.tsfc_kg_per_kn_h:.2f} kg/(kN·h)"
+        "TSFC", f"{result.metrics.tsfc_kg_per_kn_h:.2f}"
     )
+    metric_columns[2].caption("kg/(kN·h)")
     metric_columns[3].metric("燃油空气比", f"{result.metrics.fuel_air_ratio:.5f}")
     metric_columns[4].metric(
         "实际 OPR", f"{result.metrics.actual_overall_pressure_ratio:.2f}"
@@ -726,19 +744,7 @@ def render_turbofan_dashboard() -> None:
         if st.session_state.get("tf_map_signature") != map_signature:
             st.session_state.pop("tf_map_result", None)
             st.session_state.pop("tf_map_signature", None)
-        if st.button(
-            "运行参数研究",
-            type="primary",
-            key="tf_run_map",
-        ):
-            with st.spinner(f"正在计算 {resolution}×{resolution} 参数图…"):
-                st.session_state["tf_map_result"] = _cached_turbofan_map(
-                    inputs,
-                    mechanism_choice,
-                    map_kind,
-                    int(resolution),
-                )
-            st.session_state["tf_map_signature"] = map_signature
+        scan_controls(inputs, mechanism_choice, map_kind, int(resolution), map_signature)
         if st.session_state.get("tf_map_signature") == map_signature:
             current_map_result = st.session_state.get("tf_map_result")
         if current_map_result is not None:
@@ -873,6 +879,11 @@ def render_turbofan_dashboard() -> None:
                 mime="text/csv",
                 key=f"tf_download_csv_{index}",
             )
+        case_export_panel(inputs, mechanism_choice, research_tables, prepared)
+
+    with tabs[6]:
+        verification_panel()
+        comparison_panel(_cached_turbofan)
 
 
 __all__ = ["render_turbofan_dashboard"]

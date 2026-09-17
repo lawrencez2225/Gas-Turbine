@@ -1,0 +1,11 @@
+{
+  "python": "3.12.13",
+  "numpy": "2.5.1",
+  "pandas": "3.0.3",
+  "streamlit": "1.59.2",
+  "plotly": "6.9.0",
+  "matplotlib": "3.11.0",
+  "cantera": "3.2.0",
+  "CoolProp": "8.0.0",
+  "pytest": "9.1.1"
+}

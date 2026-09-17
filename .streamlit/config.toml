@@ -2,6 +2,7 @@
 gatherUsageStats = false
 
 [server]
+folderWatchBlacklist = [".local", "tmp"]
 headless = true
 
 [theme]

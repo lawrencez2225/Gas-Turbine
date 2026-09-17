@@ -51,7 +51,7 @@ def test_turbofan_expensive_workflows_are_explicit_buttons() -> None:
     )
 
 
-def test_dashboard_switches_to_six_turbofan_workspaces() -> None:
+def test_dashboard_switches_to_seven_turbofan_workspaces() -> None:
     app = _switch_to_turbofan(_new_app())
 
     assert not app.exception
@@ -62,5 +62,31 @@ def test_dashboard_switches_to_six_turbofan_workspaces() -> None:
         "燃烧化学",
         "参数研究",
         "论文图与导出",
+        "验证与算例对比",
     ]
     assert any(metric.label == "净推力" for metric in app.metric)
+
+
+def test_verification_button_produces_passed_report():
+    app = _switch_to_turbofan(_new_app())
+    next(button for button in app.button if button.key=="tf_verify").click().run()
+    assert not app.exception
+    assert any("75 / 75" in item.value for item in app.success)
+    assert any(button.label=="保存算例 JSON" for button in app.download_button)
+
+
+def test_imported_case_reaches_input_widgets_without_resetting_hidden_inputs():
+    from gas_turbine_cycle.cases import ResearchCase
+    from gas_turbine_cycle.research_ui import apply_case_to_state
+    from gas_turbine_cycle.turbofan_models import TurbofanInputs
+    app = _new_app()
+    state = {}
+    case = ResearchCase("导入测试",TurbofanInputs(altitude_m=11000.,flight_mach=.8,
+                         fuel_temperature_k=320.),"ndodecane-reitz")
+    apply_case_to_state(case,state)
+    for key,value in state.items():
+        app.session_state[key] = value
+    app.radio[0].set_value(TURBOFAN_MODE).run()
+    assert not app.exception
+    assert next(widget for widget in app.slider if widget.key=="tf_flight_mach").value==.8
+    assert any("320 K" in caption.value for caption in app.caption)
