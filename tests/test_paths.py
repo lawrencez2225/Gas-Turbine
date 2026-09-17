@@ -14,10 +14,17 @@ def test_process_paths_join_all_four_cycle_states(ideal: bool) -> None:
 
     frame = process_paths(result, points=12)
 
-    assert tuple(frame["process"].drop_duplicates()) == ("1-2", "2-3", "3-4", "4-1")
+    assert tuple(frame["process"].drop_duplicates()) == (
+        "1-2",
+        "2-3",
+        "3-4",
+        "4-1",
+    )
     assert len(frame) == 48
     assert np.isfinite(
-        frame[["entropy_kj_per_kg_k", "temperature_k", "pressure_kpa"]].to_numpy()
+        frame[
+            ["entropy_kj_per_kg_k", "temperature_k", "pressure_kpa"]
+        ].to_numpy()
     ).all()
     for process, start_label, end_label in (
         ("1-2", "1", "2"),

@@ -23,7 +23,7 @@ class AirProperties:
         temperature_k: float,
         pressure_pa: float,
     ) -> StatePoint:
-        """Return an air state specified by temperature and absolute pressure."""
+        """Return an air state from temperature and absolute pressure."""
 
         try:
             return StatePoint(
@@ -69,8 +69,8 @@ class AirProperties:
             )
         except (TypeError, ValueError, OverflowError) as exc:
             raise PropertyLookupError(
-                f"Cannot evaluate air state {label!r} from "
-                f"P={pressure_pa!r} Pa and s={entropy_j_per_kg_k!r} J/(kg K): {exc}"
+                f"Cannot evaluate air state {label!r} from P={pressure_pa!r}"
+                f" Pa and s={entropy_j_per_kg_k!r} J/(kg K): {exc}"
             ) from exc
         return self.state_tp(
             label, temperature_k=temperature_k, pressure_pa=pressure_pa

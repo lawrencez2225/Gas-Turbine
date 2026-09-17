@@ -1,8 +1,8 @@
 """Tests for publication-quality Matplotlib figures."""
 
 import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
 import numpy as np
+from matplotlib.figure import Figure
 
 from gas_turbine_cycle.analysis import performance_map, pressure_ratio_sweep
 from gas_turbine_cycle.cycle import solve_cycle
@@ -41,7 +41,9 @@ def test_matplotlib_publication_figure_family_uses_solved_data() -> None:
 
     try:
         assert all(isinstance(figure, Figure) for figure in figures)
-        assert all(figure.get_layout_engine() is not None for figure in figures)
+        assert all(
+            figure.get_layout_engine() is not None for figure in figures
+        )
         assert len(figures[0].axes) == 1
         assert len(figures[1].axes) == 2
         assert len(figures[2].axes) >= 2

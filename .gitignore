@@ -11,6 +11,8 @@ htmlcov/
 .venv/
 .worktrees/
 .env
+.local/
+.ruff_cache/
 .vscode/
 .idea/
 

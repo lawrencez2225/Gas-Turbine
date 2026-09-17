@@ -8,10 +8,14 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
-from .cycle import PRESSURE_RATIO_MAX, PRESSURE_RATIO_MIN, PropertyProvider, solve_cycle
+from .cycle import (
+    PRESSURE_RATIO_MAX,
+    PRESSURE_RATIO_MIN,
+    PropertyProvider,
+    solve_cycle,
+)
 from .models import CycleInputs
 from .thermodynamics import AirProperties
-
 
 FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
@@ -147,7 +151,9 @@ def _axis(
 ) -> FloatArray:
     array = np.asarray(default if values is None else values, dtype=float)
     if array.ndim != 1 or array.size == 0:
-        raise ValueError(f"{name} axis must be a non-empty one-dimensional sequence")
+        raise ValueError(
+            f"{name} axis must be a non-empty one-dimensional sequence"
+        )
     if not np.all(np.isfinite(array)):
         raise ValueError(f"{name} axis contains a non-finite value")
     if np.any((array < lower) | (array > upper)):

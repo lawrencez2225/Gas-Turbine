@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+# Every model uses the same application and local source directory.
 ROOT="$(cd -- "$(dirname -- "$0")" && pwd)"
 cd "$ROOT"
 export PYTHONPATH="$ROOT/src"

@@ -10,7 +10,9 @@ from gas_turbine_cycle.cycle import solve_cycle
 from gas_turbine_cycle.models import CycleInputs
 
 
-def test_pressure_ratio_sweep_uses_requested_domain_and_matches_solver() -> None:
+def test_pressure_ratio_sweep_uses_requested_domain_and_matches_solver() -> (
+    None
+):
     inputs = CycleInputs()
     ratios = np.array([2.0, 10.0, 60.0])
 
@@ -43,7 +45,9 @@ def test_performance_map_preserves_tit_by_pressure_ratio_orientation() -> None:
     assert result.thermal_efficiency.shape == (2, 3)
     assert result.net_work_kj_per_kg.shape == (2, 3)
     np.testing.assert_allclose(result.pressure_ratios, ratios)
-    np.testing.assert_allclose(result.turbine_inlet_temperatures_k, temperatures)
+    np.testing.assert_allclose(
+        result.turbine_inlet_temperatures_k, temperatures
+    )
     assert result.valid_mask.dtype == np.bool_
 
 

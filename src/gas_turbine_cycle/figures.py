@@ -10,7 +10,6 @@ import plotly.graph_objects as go
 from matplotlib.figure import Figure
 from plotly.subplots import make_subplots
 
-
 BLUE = "#1F5A94"
 ORANGE = "#D97706"
 INK = "#1F2933"
@@ -26,12 +25,15 @@ class _CycleLike(Protocol):
     def state(self, label: str) -> _StateLike: ...
 
 
-def _ts_trace(result: _CycleLike, *, name: str, color: str, dash: str) -> go.Scatter:
+def _ts_trace(
+    result: _CycleLike, *, name: str, color: str, dash: str
+) -> go.Scatter:
     labels = ("1", "2", "3", "4", "1")
     states = [result.state(label) for label in labels]
     entropy_origin = result.state("1").entropy_j_per_kg_k
     relative_entropy = [
-        (state.entropy_j_per_kg_k - entropy_origin) / 1_000.0 for state in states
+        (state.entropy_j_per_kg_k - entropy_origin) / 1_000.0
+        for state in states
     ]
     temperatures = [state.temperature_k for state in states]
     return go.Scatter(
@@ -42,7 +44,11 @@ def _ts_trace(result: _CycleLike, *, name: str, color: str, dash: str) -> go.Sca
         mode="lines+markers+text",
         name=name,
         line={"color": color, "width": 2.4, "dash": dash},
-        marker={"size": 7, "color": "white", "line": {"color": color, "width": 1.8}},
+        marker={
+            "size": 7,
+            "color": "white",
+            "line": {"color": color, "width": 1.8},
+        },
         textposition="top center",
         hovertemplate=(
             "State %{customdata}<br>"
@@ -52,36 +58,17 @@ def _ts_trace(result: _CycleLike, *, name: str, color: str, dash: str) -> go.Sca
     )
 
 
-def plotly_ts_diagram(actual: _CycleLike, ideal: _CycleLike) -> go.Figure:
-    """Return an interactive T-s overlay from the supplied solved state points."""
-
-    figure = go.Figure(
-        data=[
-            _ts_trace(actual, name="Actual", color=BLUE, dash="solid"),
-            _ts_trace(ideal, name="Ideal", color=ORANGE, dash="dash"),
-        ]
-    )
-    figure.update_layout(
-        title={"text": "Brayton-cycle T-s diagram", "x": 0.02, "xanchor": "left"},
-        xaxis_title="Relative entropy, s - s1 [kJ/(kg·K)]",
-        yaxis_title="Temperature, T [K]",
-        template="plotly_white",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 13},
-        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 1.0, "xanchor": "right"},
-        margin={"l": 72, "r": 28, "t": 78, "b": 64},
-        hovermode="closest",
-    )
-    figure.update_xaxes(showline=True, linecolor=INK, gridcolor=GRID, zeroline=False)
-    figure.update_yaxes(showline=True, linecolor=INK, gridcolor=GRID, zeroline=False)
-    return figure
-
-def plotly_sweep(sweep, *, selected_pressure_ratio: float | None = None) -> go.Figure:
-    """Plot actual/ideal efficiency and net work from a solved one-dimensional sweep."""
+def plotly_sweep(
+    sweep, *, selected_pressure_ratio: float | None = None
+) -> go.Figure:
+    """Plot actual/ideal efficiency and net work from a solved 1-D sweep."""
 
     pressure_ratios = np.asarray(sweep.pressure_ratios, dtype=float)
     valid = np.asarray(sweep.valid_mask, dtype=bool)
     efficiency = np.where(
-        valid, np.asarray(sweep.thermal_efficiency, dtype=float) * 100.0, np.nan
+        valid,
+        np.asarray(sweep.thermal_efficiency, dtype=float) * 100.0,
+        np.nan,
     )
     net_work = np.where(
         valid, np.asarray(sweep.net_work_kj_per_kg, dtype=float), np.nan
@@ -176,11 +163,14 @@ def plotly_sweep(sweep, *, selected_pressure_ratio: float | None = None) -> go.F
 
 plotly_pressure_ratio_sweep = plotly_sweep
 
+
 def _masked_values(values, valid_mask, *, scale: float = 1.0) -> np.ndarray:
     array = np.asarray(values, dtype=float)
     mask = np.asarray(valid_mask, dtype=bool)
     if array.shape != mask.shape:
-        raise ValueError("performance values and valid_mask must have matching shapes")
+        raise ValueError(
+            "performance values and valid_mask must have matching shapes"
+        )
     return np.where(mask, array * scale, np.nan)
 
 
@@ -217,8 +207,7 @@ def _map_marker(
             "line": {"color": "white", "width": 1.2},
         },
         hovertemplate=(
-            "rp = %{x:.2f}<br>TIT = %{y:.1f} K"
-            "<extra>%{fullData.name}</extra>"
+            "rp = %{x:.2f}<br>TIT = %{y:.1f} K<extra>%{fullData.name}</extra>"
         ),
     )
 
@@ -228,7 +217,7 @@ def plotly_heatmaps(
     *,
     selected_point: tuple[float, float] | None = None,
 ) -> go.Figure:
-    """Plot masked efficiency and net-work maps from a solved two-dimensional grid."""
+    """Plot masked efficiency and net-work maps from a solved 2-D grid."""
 
     pressure_ratios = np.asarray(performance_map.pressure_ratios, dtype=float)
     temperatures = np.asarray(
@@ -246,7 +235,8 @@ def plotly_heatmaps(
     expected_shape = (temperatures.size, pressure_ratios.size)
     if efficiency.shape != expected_shape or net_work.shape != expected_shape:
         raise ValueError(
-            "performance map arrays must have shape (len(TIT), len(pressure_ratio))"
+            "performance map arrays must have shape (len(TIT),"
+            " len(pressure_ratio))"
         )
 
     figure = make_subplots(
@@ -392,6 +382,7 @@ def plotly_heatmaps(
 
 plotly_performance_maps = plotly_heatmaps
 
+
 def _positive_energy(value: float, name: str) -> float:
     converted = float(value) / 1_000.0
     if not np.isfinite(converted) or converted < 0.0:
@@ -406,7 +397,9 @@ def plotly_energy_sankeys(result) -> go.Figure:
     heat_rejected = _positive_energy(
         result.heat_rejected_j_per_kg, "heat rejected"
     )
-    turbine_work = _positive_energy(result.turbine_work_j_per_kg, "turbine work")
+    turbine_work = _positive_energy(
+        result.turbine_work_j_per_kg, "turbine work"
+    )
     compressor_work = _positive_energy(
         result.compressor_work_j_per_kg, "compressor work"
     )
@@ -424,7 +417,9 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "color": [ORANGE, BLUE, "#A7B0BA"],
             "line": {"color": INK, "width": 0.8},
             "customdata": [heat_input, net_work, heat_rejected],
-            "hovertemplate": "%{label}: %{customdata:.2f} kJ/kg<extra></extra>",
+            "hovertemplate": (
+                "%{label}: %{customdata:.2f} kJ/kg<extra></extra>"
+            ),
         },
         link={
             "source": [0, 0],
@@ -447,7 +442,9 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "color": [ORANGE, "#A7B0BA", BLUE],
             "line": {"color": INK, "width": 0.8},
             "customdata": [turbine_work, compressor_work, net_work],
-            "hovertemplate": "%{label}: %{customdata:.2f} kJ/kg<extra></extra>",
+            "hovertemplate": (
+                "%{label}: %{customdata:.2f} kJ/kg<extra></extra>"
+            ),
         },
         link={
             "source": [0, 0],
@@ -531,7 +528,9 @@ def _is_path_frame(value) -> bool:
     return _PATH_COLUMNS.issubset(set(columns))
 
 
-def _plotly_path_traces(frame, *, name: str, color: str, dash: str) -> list[go.Scatter]:
+def _plotly_path_traces(
+    frame, *, name: str, color: str, dash: str
+) -> list[go.Scatter]:
     entropy = np.asarray(frame["entropy_kj_per_kg_k"], dtype=float)
     entropy_origin = float(entropy[0])
     traces: list[go.Scatter] = []
@@ -563,10 +562,13 @@ def _plotly_path_traces(frame, *, name: str, color: str, dash: str) -> list[go.S
                 ),
             )
         )
-    states = frame.loc[frame["state_label"] != ""].drop_duplicates("state_label")
+    states = frame.loc[frame["state_label"] != ""].drop_duplicates(
+        "state_label"
+    )
     traces.append(
         go.Scatter(
-            x=np.asarray(states["entropy_kj_per_kg_k"], dtype=float) - entropy_origin,
+            x=np.asarray(states["entropy_kj_per_kg_k"], dtype=float)
+            - entropy_origin,
             y=np.asarray(states["temperature_k"], dtype=float),
             text=list(states["state_label"]),
             customdata=np.asarray(states["pressure_kpa"], dtype=float),
@@ -596,8 +598,12 @@ def plotly_ts_diagram(actual, ideal) -> go.Figure:
 
     if _is_path_frame(actual) and _is_path_frame(ideal):
         traces = [
-            *_plotly_path_traces(actual, name="Actual", color=BLUE, dash="solid"),
-            *_plotly_path_traces(ideal, name="Ideal", color=ORANGE, dash="dash"),
+            *_plotly_path_traces(
+                actual, name="Actual", color=BLUE, dash="solid"
+            ),
+            *_plotly_path_traces(
+                ideal, name="Ideal", color=ORANGE, dash="dash"
+            ),
         ]
     else:
         traces = [
@@ -606,7 +612,11 @@ def plotly_ts_diagram(actual, ideal) -> go.Figure:
         ]
     figure = go.Figure(data=traces)
     figure.update_layout(
-        title={"text": "Brayton-cycle T-s diagram", "x": 0.02, "xanchor": "left"},
+        title={
+            "text": "Brayton-cycle T-s diagram",
+            "x": 0.02,
+            "xanchor": "left",
+        },
         xaxis_title="Relative entropy, s - s1 [kJ/(kg K)]",
         yaxis_title="Temperature, T [K]",
         template="plotly_white",
@@ -621,8 +631,12 @@ def plotly_ts_diagram(actual, ideal) -> go.Figure:
         margin={"l": 72, "r": 28, "t": 78, "b": 64},
         hovermode="closest",
     )
-    figure.update_xaxes(showline=True, linecolor=INK, gridcolor=GRID, zeroline=False)
-    figure.update_yaxes(showline=True, linecolor=INK, gridcolor=GRID, zeroline=False)
+    figure.update_xaxes(
+        showline=True, linecolor=INK, gridcolor=GRID, zeroline=False
+    )
+    figure.update_yaxes(
+        showline=True, linecolor=INK, gridcolor=GRID, zeroline=False
+    )
     return figure
 
 
@@ -631,7 +645,9 @@ def _paper_subplots(*args, **kwargs):
         return plt.subplots(*args, layout="constrained", **kwargs)
 
 
-def _plot_matplotlib_ts(axis, data, *, name: str, color: str, linestyle: str) -> None:
+def _plot_matplotlib_ts(
+    axis, data, *, name: str, color: str, linestyle: str
+) -> None:
     if _is_path_frame(data):
         origin = float(data.iloc[0]["entropy_kj_per_kg_k"])
         for index, process in enumerate(_PROCESS_ORDER):
@@ -639,15 +655,20 @@ def _plot_matplotlib_ts(axis, data, *, name: str, color: str, linestyle: str) ->
             if segment.empty:
                 continue
             axis.plot(
-                np.asarray(segment["entropy_kj_per_kg_k"], dtype=float) - origin,
+                np.asarray(segment["entropy_kj_per_kg_k"], dtype=float)
+                - origin,
                 np.asarray(segment["temperature_k"], dtype=float),
                 color=color,
                 linestyle=linestyle,
                 linewidth=1.7,
                 label=name if index == 0 else None,
             )
-        states = data.loc[data["state_label"] != ""].drop_duplicates("state_label")
-        x_values = np.asarray(states["entropy_kj_per_kg_k"], dtype=float) - origin
+        states = data.loc[data["state_label"] != ""].drop_duplicates(
+            "state_label"
+        )
+        x_values = (
+            np.asarray(states["entropy_kj_per_kg_k"], dtype=float) - origin
+        )
         y_values = np.asarray(states["temperature_k"], dtype=float)
         axis.scatter(
             x_values,
@@ -698,7 +719,9 @@ def matplotlib_ts_diagram(actual, ideal) -> Figure:
 
     figure, axis = _paper_subplots(figsize=(6.4, 4.2))
     _plot_matplotlib_ts(axis, actual, name="Actual", color=BLUE, linestyle="-")
-    _plot_matplotlib_ts(axis, ideal, name="Ideal", color=ORANGE, linestyle="--")
+    _plot_matplotlib_ts(
+        axis, ideal, name="Ideal", color=ORANGE, linestyle="--"
+    )
     axis.set_title("Variable-property Brayton cycle")
     axis.set_xlabel(r"Relative entropy, $s-s_1$ [kJ kg$^{-1}$ K$^{-1}$]")
     axis.set_ylabel(r"Temperature, $T$ [K]")
@@ -712,10 +735,16 @@ def matplotlib_sweep(sweep) -> Figure:
     pressure_ratios = np.asarray(sweep.pressure_ratios, dtype=float)
     valid = np.asarray(sweep.valid_mask, dtype=bool)
     efficiency = np.where(
-        valid, np.asarray(sweep.thermal_efficiency, dtype=float) * 100.0, np.nan
+        valid,
+        np.asarray(sweep.thermal_efficiency, dtype=float) * 100.0,
+        np.nan,
     )
-    work = np.where(valid, np.asarray(sweep.net_work_kj_per_kg, dtype=float), np.nan)
-    ideal_efficiency = np.asarray(sweep.ideal_thermal_efficiency, dtype=float) * 100.0
+    work = np.where(
+        valid, np.asarray(sweep.net_work_kj_per_kg, dtype=float), np.nan
+    )
+    ideal_efficiency = (
+        np.asarray(sweep.ideal_thermal_efficiency, dtype=float) * 100.0
+    )
     ideal_work = np.asarray(sweep.ideal_net_work_kj_per_kg, dtype=float)
 
     figure, axes = _paper_subplots(
@@ -725,7 +754,9 @@ def matplotlib_sweep(sweep) -> Figure:
         sharex=True,
         gridspec_kw={"hspace": 0.08},
     )
-    axes[0].plot(pressure_ratios, efficiency, color=BLUE, linewidth=1.7, label="Actual")
+    axes[0].plot(
+        pressure_ratios, efficiency, color=BLUE, linewidth=1.7, label="Actual"
+    )
     axes[0].plot(
         pressure_ratios,
         ideal_efficiency,
@@ -737,7 +768,9 @@ def matplotlib_sweep(sweep) -> Figure:
     axes[0].set_ylabel(r"Thermal efficiency, $\eta_{th}$ [%]")
     axes[0].legend(loc="best")
 
-    axes[1].plot(pressure_ratios, work, color=BLUE, linewidth=1.7, label="Actual")
+    axes[1].plot(
+        pressure_ratios, work, color=BLUE, linewidth=1.7, label="Actual"
+    )
     axes[1].plot(
         pressure_ratios,
         ideal_work,
@@ -767,7 +800,9 @@ def matplotlib_sweep(sweep) -> Figure:
 
 
 def _masked_map(values, valid_mask, *, scale: float = 1.0):
-    return np.ma.masked_invalid(_masked_values(values, valid_mask, scale=scale))
+    return np.ma.masked_invalid(
+        _masked_values(values, valid_mask, scale=scale)
+    )
 
 
 def matplotlib_heatmaps(performance_map) -> Figure:
@@ -818,7 +853,9 @@ def matplotlib_heatmaps(performance_map) -> Figure:
         axis.set_xlim(2.0, 60.0)
         axis.set_ylim(1000.0, 1800.0)
     axes[0].set_ylabel(r"Turbine inlet temperature, $T_3$ [K]")
-    figure.suptitle("Variable-property Brayton-cycle performance maps", fontsize=11)
+    figure.suptitle(
+        "Variable-property Brayton-cycle performance maps", fontsize=11
+    )
     return figure
 
 
@@ -826,8 +863,12 @@ def matplotlib_energy_balance(result) -> Figure:
     """Create a publication-ready paired conservation balance."""
 
     heat_input = _positive_energy(result.heat_input_j_per_kg, "heat input")
-    heat_rejected = _positive_energy(result.heat_rejected_j_per_kg, "heat rejected")
-    turbine_work = _positive_energy(result.turbine_work_j_per_kg, "turbine work")
+    heat_rejected = _positive_energy(
+        result.heat_rejected_j_per_kg, "heat rejected"
+    )
+    turbine_work = _positive_energy(
+        result.turbine_work_j_per_kg, "turbine work"
+    )
     compressor_work = _positive_energy(
         result.compressor_work_j_per_kg, "compressor work"
     )
@@ -884,7 +925,9 @@ def plotly_ts_diagram(actual, ideal) -> go.Figure:
     return figure
 
 
-def _plotly_path_traces(frame, *, name: str, color: str, dash: str) -> list[go.Scatter]:
+def _plotly_path_traces(
+    frame, *, name: str, color: str, dash: str
+) -> list[go.Scatter]:
     """Represent one complete precomputed cycle as one interactive trace."""
 
     entropy = np.asarray(frame["entropy_kj_per_kg_k"], dtype=float)
@@ -919,7 +962,9 @@ def _plotly_path_traces(frame, *, name: str, color: str, dash: str) -> list[go.S
     ]
 
 
-def _plot_matplotlib_ts(axis, data, *, name: str, color: str, linestyle: str) -> None:
+def _plot_matplotlib_ts(
+    axis, data, *, name: str, color: str, linestyle: str
+) -> None:
     """Render each actual/ideal cycle as exactly one publication line."""
 
     if _is_path_frame(data):
@@ -933,10 +978,12 @@ def _plot_matplotlib_ts(axis, data, *, name: str, color: str, linestyle: str) ->
             linewidth=1.7,
             label=name,
         )
-        states = data.loc[data["state_label"] != ""].drop_duplicates("state_label")
-        state_x = (
-            np.asarray(states["entropy_kj_per_kg_k"], dtype=float) - float(entropy[0])
+        states = data.loc[data["state_label"] != ""].drop_duplicates(
+            "state_label"
         )
+        state_x = np.asarray(
+            states["entropy_kj_per_kg_k"], dtype=float
+        ) - float(entropy[0])
         state_y = np.asarray(states["temperature_k"], dtype=float)
         axis.scatter(
             state_x,

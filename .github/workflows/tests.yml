@@ -1,0 +1,33 @@
+name: Scientific checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install tested direct dependencies
+        run: python -m pip install -r requirements-tested.txt -e .
+      - name: Install optional research mechanism
+        run: python scripts/install_hychem.py
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Check process-spawn scan compatibility
+        run: python scripts/profile_scan.py
+      - name: Check launcher without opening a browser
+        run: gtcycle-full --doctor

@@ -11,7 +11,6 @@ from .cycle import CycleResult, PropertyProvider
 from .models import StatePoint
 from .thermodynamics import AirProperties
 
-
 _COLUMNS = (
     "cycle",
     "process",
@@ -29,10 +28,12 @@ def process_paths(
     properties: PropertyProvider | None = None,
     points: int = 50,
 ) -> pd.DataFrame:
-    """Return endpoint-consistent T-s path data without plotting calculations."""
+    """Return endpoint-consistent T-s data without plotting calculations."""
 
     if not result.valid:
-        raise ValueError(f"cannot build paths for invalid cycle: {result.issues}")
+        raise ValueError(
+            f"cannot build paths for invalid cycle: {result.issues}"
+        )
     if points < 2:
         raise ValueError("points must be at least 2")
 
@@ -70,7 +71,11 @@ def process_paths(
     records: list[dict[str, float | int | str]] = []
     for process, start_label, end_label, states in segments:
         for index, state in enumerate(states):
-            label = start_label if index == 0 else end_label if index == points - 1 else ""
+            label = (
+                start_label
+                if index == 0
+                else end_label if index == points - 1 else ""
+            )
             records.append(
                 {
                     "cycle": result.mode,
@@ -99,7 +104,9 @@ def _adiabatic_guide(
         points,
     )
     states: list[StatePoint] = []
-    for index, (pressure_pa, entropy) in enumerate(zip(pressures, entropies, strict=True)):
+    for index, (pressure_pa, entropy) in enumerate(
+        zip(pressures, entropies, strict=True)
+    ):
         if index == 0:
             states.append(start)
         elif index == points - 1:

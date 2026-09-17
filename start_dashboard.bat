@@ -31,7 +31,7 @@ echo Starting the gas-turbine-cycle dashboard...
 echo Close this window or press Ctrl+C to stop the server.
 echo.
 
-conda run --no-capture-output -n gas-turbine-cycle python -m streamlit run app.py --server.headless false
+conda run --no-capture-output -n gas-turbine-cycle python -m gas_turbine_cycle.cli %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if "%EXIT_CODE%"=="0" goto :success

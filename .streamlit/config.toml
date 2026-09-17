@@ -1,8 +1,12 @@
 [browser]
 gatherUsageStats = false
 
+[client]
+showSidebarNavigation = false
+
 [server]
 headless = true
+address = "127.0.0.1"
 
 [theme]
 base = "light"

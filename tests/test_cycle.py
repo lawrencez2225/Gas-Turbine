@@ -22,7 +22,9 @@ def test_actual_cycle_solves_the_four_states(actual_cycle) -> None:
     assert actual_cycle.state("4").pressure_pa == pytest.approx(101_325.0)
 
 
-def test_actual_cycle_obeys_component_efficiency_definitions(actual_cycle) -> None:
+def test_actual_cycle_obeys_component_efficiency_definitions(
+    actual_cycle,
+) -> None:
     state_1 = actual_cycle.state("1")
     state_2 = actual_cycle.state("2")
     state_3 = actual_cycle.state("3")
@@ -43,7 +45,9 @@ def test_actual_cycle_obeys_component_efficiency_definitions(actual_cycle) -> No
     assert turbine_efficiency == pytest.approx(0.90, rel=1e-10)
 
 
-def test_cycle_metrics_are_positive_and_close_the_first_law(actual_cycle) -> None:
+def test_cycle_metrics_are_positive_and_close_the_first_law(
+    actual_cycle,
+) -> None:
     assert actual_cycle.compressor_work_j_per_kg > 0.0
     assert actual_cycle.turbine_work_j_per_kg > 0.0
     assert actual_cycle.net_work_j_per_kg > 0.0
@@ -55,7 +59,9 @@ def test_cycle_metrics_are_positive_and_close_the_first_law(actual_cycle) -> Non
     assert actual_cycle.normalized_energy_residual <= 1e-8
 
 
-def test_actual_adiabatic_components_do_not_destroy_entropy(actual_cycle) -> None:
+def test_actual_adiabatic_components_do_not_destroy_entropy(
+    actual_cycle,
+) -> None:
     assert actual_cycle.compressor_entropy_generation_j_per_kg_k >= -1e-4
     assert actual_cycle.turbine_entropy_generation_j_per_kg_k >= -1e-4
 
@@ -86,7 +92,9 @@ def test_ideal_comparison_uses_unit_component_efficiencies() -> None:
 
 
 @pytest.mark.parametrize("pressure_ratio", [1.999, 60.001])
-def test_pressure_ratio_outside_two_to_sixty_is_rejected(pressure_ratio) -> None:
+def test_pressure_ratio_outside_two_to_sixty_is_rejected(
+    pressure_ratio,
+) -> None:
     result = solve_cycle(replace(CycleInputs(), pressure_ratio=pressure_ratio))
 
     assert not result.valid

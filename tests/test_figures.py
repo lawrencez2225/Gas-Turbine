@@ -1,10 +1,12 @@
 """Figure contracts for the variable-property Brayton dashboard.
 
-Chart contract: T-s compares actual and ideal solved state paths; pressure-ratio
-plots compare efficiency and net work on a shared ordered axis; performance maps
-show dense 61 x 61 matrices; energy panels show two exact additive balances.
-All charts use explicit blue/orange/neutral styling and line style or markers in
-addition to color. Plot modules receive solved values and never solve physics.
+Chart contract: T-s compares actual and ideal solved state paths;
+pressure-ratio plots compare efficiency and net work on a shared ordered axis;
+performance maps show dense 61 x 61 matrices; energy panels show two exact
+additive balances.
+All charts use explicit blue/orange/neutral styling and line style or markers
+in addition to color. Plot modules receive solved values and never solve
+physics.
 """
 
 from __future__ import annotations
@@ -35,7 +37,9 @@ class FakeCycle:
         return self.states[label]
 
 
-def _state(label: str, temperature_k: float, entropy_j_per_kg_k: float) -> StatePoint:
+def _state(
+    label: str, temperature_k: float, entropy_j_per_kg_k: float
+) -> StatePoint:
     return StatePoint(
         label=label,
         temperature_k=temperature_k,
@@ -80,7 +84,9 @@ def cycles() -> tuple[FakeCycle, FakeCycle]:
     return actual, ideal
 
 
-def test_plotly_ts_diagram_uses_solved_states_and_relative_entropy(cycles) -> None:
+def test_plotly_ts_diagram_uses_solved_states_and_relative_entropy(
+    cycles,
+) -> None:
     spec = importlib.util.find_spec("gas_turbine_cycle.figures")
     assert spec is not None, "missing gas_turbine_cycle.figures"
     figures = importlib.import_module("gas_turbine_cycle.figures")
@@ -93,8 +99,9 @@ def test_plotly_ts_diagram_uses_solved_states_and_relative_entropy(cycles) -> No
     assert list(chart.data[0].text) == ["1", "2", "3", "4", "1"]
     assert chart.data[0].x[0] == pytest.approx(0.0)
     assert chart.data[0].x[1] == pytest.approx(0.08)
-    assert chart.layout.xaxis.title.text == (
-        "Relative entropy, s - s1 [kJ/(kg\u00b7K)]"
+    assert (
+        chart.layout.xaxis.title.text
+        == "Relative entropy, s - s1 [kJ/(kg\u00b7K)]"
     )
     assert chart.layout.yaxis.title.text == "Temperature, T [K]"
     assert chart.data[0].line.dash == "solid"
@@ -108,12 +115,10 @@ def pressure_sweep():
         pressure_ratios=pressure_ratios,
         thermal_efficiency=0.20 + 0.18 * np.sin(np.linspace(0.0, np.pi, 61)),
         net_work_kj_per_kg=220.0 + 150.0 * np.sin(np.linspace(0.0, np.pi, 61)),
-        ideal_thermal_efficiency=0.27 + 0.20 * np.sin(
-            np.linspace(0.0, np.pi, 61)
-        ),
-        ideal_net_work_kj_per_kg=280.0 + 175.0 * np.sin(
-            np.linspace(0.0, np.pi, 61)
-        ),
+        ideal_thermal_efficiency=0.27
+        + 0.20 * np.sin(np.linspace(0.0, np.pi, 61)),
+        ideal_net_work_kj_per_kg=280.0
+        + 175.0 * np.sin(np.linspace(0.0, np.pi, 61)),
         valid_mask=np.ones(61, dtype=bool),
     )
 
@@ -130,8 +135,11 @@ def test_plotly_pressure_ratio_sweep_has_shared_axis_and_four_curves(
     assert chart.data[1].line.dash == "dash"
     assert chart.layout.yaxis.title.text == "Thermal efficiency, \u03b7th [%]"
     assert chart.layout.yaxis2.title.text == "Net specific work, wnet [kJ/kg]"
-    assert chart.layout.xaxis2.title.text == "Compressor pressure ratio, rp [-]"
+    assert (
+        chart.layout.xaxis2.title.text == "Compressor pressure ratio, rp [-]"
+    )
     assert chart.layout.xaxis.matches == "x2"
+
 
 @pytest.fixture
 def performance_map():
@@ -140,12 +148,12 @@ def performance_map():
     rp_grid, tit_grid = np.meshgrid(pressure_ratios, temperatures)
     efficiency = (
         0.22
-        + 0.18 * np.exp(-((rp_grid - 24.0) / 18.0) ** 2)
+        + 0.18 * np.exp(-(((rp_grid - 24.0) / 18.0) ** 2))
         + 0.00008 * (tit_grid - 1_000.0)
     )
     net_work = (
         190.0
-        + 220.0 * np.exp(-((rp_grid - 18.0) / 20.0) ** 2)
+        + 220.0 * np.exp(-(((rp_grid - 18.0) / 20.0) ** 2))
         + 0.18 * (tit_grid - 1_000.0)
     )
     valid = np.ones((61, 61), dtype=bool)
@@ -159,7 +167,9 @@ def performance_map():
     )
 
 
-def test_plotly_heatmaps_show_two_masked_61_by_61_maps(performance_map) -> None:
+def test_plotly_heatmaps_show_two_masked_61_by_61_maps(
+    performance_map,
+) -> None:
     figures = importlib.import_module("gas_turbine_cycle.figures")
     chart = figures.plotly_heatmaps(
         performance_map,
@@ -174,8 +184,11 @@ def test_plotly_heatmaps_show_two_masked_61_by_61_maps(performance_map) -> None:
     assert list(chart.data[0].x[[0, -1]]) == pytest.approx([2.0, 60.0])
     assert list(chart.data[0].y[[0, -1]]) == pytest.approx([1_000.0, 1_800.0])
     assert chart.layout.xaxis.title.text == "Compressor pressure ratio, rp [-]"
-    assert chart.layout.yaxis.title.text == "Turbine inlet temperature, TIT [K]"
+    assert (
+        chart.layout.yaxis.title.text == "Turbine inlet temperature, TIT [K]"
+    )
     assert {trace.name for trace in chart.data[2:]} == {"Selected", "Optimum"}
+
 
 def test_plotly_energy_sankeys_close_cycle_and_shaft_balances(cycles) -> None:
     figures = importlib.import_module("gas_turbine_cycle.figures")
@@ -196,6 +209,7 @@ def test_plotly_energy_sankeys_close_cycle_and_shaft_balances(cycles) -> None:
     assert list(chart.data[0].node.label) == ["qin", "wnet", "qout"]
     assert list(chart.data[1].node.label) == ["wt", "wc", "wnet"]
     assert chart.data[0].domain.x[1] < chart.data[1].domain.x[0]
+
 
 def _paths_frame(cycle: str, entropy_offset: float = 0.0) -> pd.DataFrame:
     endpoints = {
@@ -221,7 +235,9 @@ def _paths_frame(cycle: str, entropy_offset: float = 0.0) -> pd.DataFrame:
                     "state_label": label,
                     "entropy_kj_per_kg_k": entropy,
                     "temperature_k": temperature,
-                    "pressure_kpa": 101.325 if label in {"1", "4"} else 1_013.25,
+                    "pressure_kpa": (
+                        101.325 if label in {"1", "4"} else 1_013.25
+                    ),
                 }
             )
     return pd.DataFrame(rows)
@@ -238,8 +254,9 @@ def test_ts_renderers_accept_precomputed_process_paths() -> None:
     assert len(interactive.data) == 2
     assert interactive.data[0].x[0] == pytest.approx(0.0)
     assert len(paper.axes) == 1
-    assert paper.axes[0].get_xlabel() == (
-        "Relative entropy, s - s1 [kJ/(kg\u00b7K)]"
+    assert (
+        paper.axes[0].get_xlabel()
+        == "Relative entropy, s - s1 [kJ/(kg\u00b7K)]"
     )
     assert paper.axes[0].lines[0].get_linestyle() == "-"
     assert paper.axes[0].lines[1].get_linestyle() == "--"

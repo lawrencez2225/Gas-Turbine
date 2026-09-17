@@ -13,7 +13,6 @@ from typing import Literal, Protocol
 from .models import CycleInputs, StatePoint
 from .thermodynamics import AirProperties, PropertyLookupError
 
-
 PRESSURE_RATIO_MIN = 2.0
 PRESSURE_RATIO_MAX = 60.0
 _NORMALIZED_ENERGY_TOLERANCE = 1e-8
@@ -82,7 +81,7 @@ class CycleResult:
         return not self.issues and self.metrics is not None
 
     def state(self, label: str) -> StatePoint:
-        """Return a numbered state or raise ``KeyError`` for an unknown label."""
+        """Return a numbered state; unknown labels raise ``KeyError``."""
 
         return self.states[label]
 
@@ -170,9 +169,11 @@ def solve_cycle(
             pressure_pa=pressure_2_pa,
             entropy_j_per_kg_k=state_1.entropy_j_per_kg_k,
         )
-        enthalpy_2 = state_1.enthalpy_j_per_kg + (
-            state_2s.enthalpy_j_per_kg - state_1.enthalpy_j_per_kg
-        ) / compressor_efficiency
+        enthalpy_2 = (
+            state_1.enthalpy_j_per_kg
+            + (state_2s.enthalpy_j_per_kg - state_1.enthalpy_j_per_kg)
+            / compressor_efficiency
+        )
         state_2 = air.state_ph(
             "2",
             pressure_pa=pressure_2_pa,
@@ -254,7 +255,12 @@ def _validate_inputs(inputs: CycleInputs) -> tuple[str, ...]:
             330.0,
             "INLET_TEMPERATURE_RANGE",
         ),
-        (inputs.inlet_pressure_pa, 50_000.0, 150_000.0, "INLET_PRESSURE_RANGE"),
+        (
+            inputs.inlet_pressure_pa,
+            50_000.0,
+            150_000.0,
+            "INLET_PRESSURE_RANGE",
+        ),
         (
             inputs.pressure_ratio,
             PRESSURE_RATIO_MIN,
