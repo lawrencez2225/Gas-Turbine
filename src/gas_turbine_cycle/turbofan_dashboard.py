@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from typing import Literal, Sequence
 
 import matplotlib.pyplot as plt
@@ -12,6 +13,7 @@ from matplotlib.figure import Figure
 
 from .combustion import CanteraCombustionBackend, solve_finite_rate
 from .exports import csv_bytes, figure_bytes, json_bytes
+from .i18n import get_language, tr
 from .mechanisms import (
     MECHANISM_INSTALL_COMMAND,
     MechanismMissingError,
@@ -53,6 +55,7 @@ from .turbofan_ui import (
     equilibrium_species_table,
     finite_rate_table,
     input_assumptions_payload,
+    localized_table,
     map_table,
     metrics_table,
     nozzle_table,
@@ -76,6 +79,32 @@ TAB_LABELS = (
     "论文图与导出",
     "验证与算例对比",
 )
+_OPTION_ENGLISH = {
+    HYCHEM_LABEL: "HyChem A2NOx (including NOx)",
+    FALLBACK_LABEL: "nDodecane-Reitz (no NOx chemistry)",
+    "海平面静止": "Sea-level static",
+    "11000 m / M=0.8 巡航": "Cruise: 11,000 m / M = 0.8",
+    "自定义": "Custom",
+    "ISA": "ISA",
+    "手动": "Manual",
+    "发动机总览": "Engine overview",
+    "推力与喷管": "Thrust and nozzles",
+    "双转子功率": "Two-spool power balance",
+    "燃烧化学": "Combustion chemistry",
+    "参数研究": "Parametric study",
+    "论文图与导出": "Publication figures and export",
+    "验证与算例对比": "Verification and case comparison",
+    "BPR / FPR": "BPR / FPR",
+    "OPR / TIT": "OPR / TET",
+    "高度 / Mach": "Altitude / Mach number",
+    "净推力": "Net thrust",
+    "比推力": "Specific thrust (total inlet airflow)",
+    "TSFC": "TSFC",
+    "站位温度与压力": "Station temperature and pressure",
+    "推力分解": "Thrust breakdown",
+    "双转子功率平衡": "Two-spool power balance",
+    "平衡燃烧组分": "Equilibrium combustion composition",
+}
 PLOTLY_CONFIG = {
     "displaylogo": False,
     "scrollZoom": True,
@@ -84,8 +113,14 @@ PLOTLY_CONFIG = {
 MapKind = Literal["bpr_fpr", "opr_tit", "altitude_mach"]
 FiniteRateSignature = tuple[tuple[TurbofanInputs, str], float, float]
 PublicationSignature = tuple[
-    tuple[TurbofanInputs, str], str, str | None, int | None
+    tuple[TurbofanInputs, str], str, str | None, int | None, str
 ]
+
+
+def _option_label(value: str, *, language: str | None = None) -> str:
+    """Translate display labels without changing saved widget values."""
+
+    return tr(value, _OPTION_ENGLISH.get(value, value), language=language)
 
 
 def _session_signature(
@@ -127,8 +162,12 @@ def _run_finite_rate_workspace(
         )
     except Exception as exc:
         st.error(
-            "有限速率化学求解失败；发动机设计点结果仍可继续使用。"
-            f"（{type(exc).__name__}: {exc}）"
+            tr(
+                "有限速率化学求解失败；发动机设计点结果仍可继续使用。",
+                "Finite-rate chemistry failed; the engine design-point "
+                "results remain available.",
+            )
+            + f"（{type(exc).__name__}: {exc}）"
         )
         return None
 
@@ -163,6 +202,7 @@ def _publication_signature(
         stem,
         selected_metric if is_map else None,
         id(map_result) if is_map and map_result is not None else None,
+        get_language(),
     )
 
 
@@ -201,35 +241,89 @@ def _prepare_publication_workspace(
     return prepared
 
 
-def _render_dashboard_assumptions(inputs: TurbofanInputs) -> None:
+def _render_dashboard_assumptions(
+    inputs: TurbofanInputs, *, language: str = "en"
+) -> None:
     st.caption(
-        "UI-enforced study limit: core airflow 5-200 kg/s. Fuel temperature"
-        f" remains {inputs.fuel_temperature_k:g} K as the TurbofanInputs"
-        " fixed/default assumption (300 K unless code-level inputs are"
-        " supplied); there is no fuel-temperature widget."
+        tr(
+            "界面研究范围：核心空气流量 5-200 kg/s。燃油温度固定为 "
+            f"{inputs.fuel_temperature_k:g} K"
+            "（默认 300 K，除非通过代码更改）；"
+            "界面不提供燃油温度输入。变物性与化学反应属于扩展模型，"
+            "不等同于教材中的定比热循环模型。",
+            "UI-enforced study limit: core airflow 5-200 kg/s. "
+            "Fuel temperature"
+            f" remains {inputs.fuel_temperature_k:g} K as the TurbofanInputs"
+            " fixed/default assumption (300 K unless code-level inputs are"
+            " supplied); there is no fuel-temperature widget. "
+            "Variable properties"
+            " and reaction chemistry are model extensions, not a direct"
+            " reproduction of the textbook constant-property cycle.",
+            language=language,
+        )
     )
 
 
-def _render_combustion_provenance(mechanism_choice: str) -> None:
+def _render_combustion_provenance(
+    mechanism_choice: str, *, language: str = "en"
+) -> None:
     metadata = mechanism_metadata(mechanism_choice)
-    st.markdown(f"**Selected mechanism:** {metadata.display_name}")
     st.markdown(
-        f"**Chemistry:** {metadata.chemistry_scope};"
-        f" {metadata.chemistry_model}; {metadata.species_count} species /"
-        f" {metadata.cantera_reaction_objects} Cantera reaction objects."
+        tr("**所选机理：** ", "**Selected mechanism:** ", language=language)
+        + metadata.display_name
+    )
+    st.markdown(
+        tr("**化学模型：** ", "**Chemistry:** ", language=language)
+        + tr(
+            (
+                "高温气相化学；HyChem v2 + Glarborg NOx 化学；"
+                if metadata.is_jet_a_hychem
+                else "Cantera 内置气相化学；nDodecane-Reitz "
+                "（不含 NOx，并非 Jet-A HyChem）；"
+            )
+            + f"{metadata.species_count} 个组分 / "
+            f"{metadata.cantera_reaction_objects} 个 Cantera 反应对象。",
+            f"{metadata.chemistry_scope};"
+            f" {metadata.chemistry_model}; {metadata.species_count} species /"
+            f" {metadata.cantera_reaction_objects} Cantera reaction objects.",
+            language=language,
+        )
     )
     if metadata.includes_ntc_low_temperature_chemistry:
-        st.caption("This mechanism includes low-temperature chemistry.")
+        st.caption(
+            tr(
+                "该机理包含低温化学。",
+                "This mechanism includes low-temperature chemistry.",
+                language=language,
+            )
+        )
     else:
-        st.caption("This mechanism has no NTC low-temperature chemistry.")
+        st.caption(
+            tr(
+                "该机理不含 NTC 低温化学。",
+                "This mechanism has no NTC low-temperature chemistry.",
+                language=language,
+            )
+        )
     if metadata.official_source_url is not None:
-        st.caption(f"Official source: {metadata.official_source_url}")
+        st.caption(
+            tr("官方来源：", "Official source: ", language=language)
+            + metadata.official_source_url
+        )
     if metadata.citation is not None:
-        st.caption(f"Citation: {metadata.citation}")
+        st.caption(
+            tr("参考文献：", "Citation: ", language=language)
+            + metadata.citation
+        )
     if not metadata.supports_nox or not metadata.is_jet_a_hychem:
         st.warning(
-            "Selected fallback is nDodecane-Reitz: no NOx chemistry; "
-            "not Jet-A HyChem."
+            tr(
+                "所选备用机理为 nDodecane-Reitz：不含 NOx 化学，"
+                "并非 Jet-A HyChem。",
+                "Selected fallback is nDodecane-Reitz: no NOx chemistry; "
+                "not Jet-A HyChem.",
+                language=language,
+            )
         )
     limits = metadata.scientific_limits
     certification = (
@@ -238,10 +332,14 @@ def _render_combustion_provenance(mechanism_choice: str) -> None:
         else "not certification emissions"
     )
     st.warning(
-        f"Model output: {limits.model_output}; {certification}. "
-        "Excluded physics: "
-        + "; ".join(limits.excluded_physics)
-        + "."
+        tr(
+            "模型输出为均相反应器、机理层面的趋势，"
+            "不是排放认证结果。未解析喷雾/雾化、液滴蒸发、空间混合、"
+            "燃烧室/火焰筒流场和壁面传热。",
+            f"Model output: {limits.model_output}; {certification}. "
+            "Excluded physics: " + "; ".join(limits.excluded_physics) + ".",
+            language=language,
+        )
     )
 
 
@@ -292,24 +390,30 @@ def _apply_preset() -> None:
 
 def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
     defaults = st.session_state.get("tf_case_hidden_inputs", TurbofanInputs())
+    option_label = partial(_option_label, language=get_language())
     with st.sidebar:
-        st.header("涡扇设计点")
+        st.header(tr("涡扇设计点", "Turbofan design point"))
         st.selectbox(
-            "工况预设",
+            tr("工况预设", "Operating-condition preset"),
             ("海平面静止", "11000 m / M=0.8 巡航", "自定义"),
             key="tf_preset",
+            format_func=option_label,
             on_change=_apply_preset,
         )
         mechanism_label = st.selectbox(
-            "燃烧机理",
+            tr("燃烧机理", "Reaction mechanism"),
             (HYCHEM_LABEL, FALLBACK_LABEL),
             key="tf_mechanism",
+            format_func=option_label,
         )
         ambient_label = st.radio(
-            "环境模型", ("ISA", "手动"), key="tf_ambient_mode"
+            tr("环境模型", "Ambient conditions"),
+            ("ISA", "手动"),
+            key="tf_ambient_mode",
+            format_func=option_label,
         )
         altitude_m = st.number_input(
-            "飞行高度 / m",
+            tr("飞行高度 / m", "Flight altitude / m"),
             0.0,
             15_000.0,
             defaults.altitude_m,
@@ -317,7 +421,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
             key="tf_altitude_m",
         )
         flight_mach = st.slider(
-            "飞行 Mach 数",
+            tr("飞行 Mach 数", "Flight Mach number"),
             0.0,
             0.9,
             defaults.flight_mach,
@@ -328,7 +432,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
         manual_pressure_kpa = defaults.manual_ambient_pressure_pa / 1_000.0
         if ambient_label == "手动":
             manual_temperature_k = st.number_input(
-                "环境静温 / K",
+                tr("环境静温 / K", "Ambient static temperature / K"),
                 180.0,
                 330.0,
                 manual_temperature_k,
@@ -336,7 +440,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_manual_temperature_k",
             )
             manual_pressure_kpa = st.number_input(
-                "环境静压 / kPa",
+                tr("环境静压 / kPa", "Ambient static pressure / kPa"),
                 10.0,
                 120.0,
                 manual_pressure_kpa,
@@ -344,7 +448,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_manual_pressure_kpa",
             )
         core_flow = st.number_input(
-            "核心空气流量 / (kg/s)",
+            tr("核心空气流量 / (kg/s)", "Core air mass flow / (kg/s)"),
             5.0,
             200.0,
             defaults.core_air_mass_flow_kg_s,
@@ -352,7 +456,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
             key="tf_core_flow",
         )
         bypass_ratio = st.slider(
-            "涵道比 BPR",
+            tr("涵道比 BPR", "Bypass ratio (BPR)"),
             0.0,
             20.0,
             defaults.bypass_ratio,
@@ -360,7 +464,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
             key="tf_bypass_ratio",
         )
         fan_pressure_ratio = st.slider(
-            "风扇压比 FPR",
+            tr("风扇压比 FPR", "Fan pressure ratio (FPR)"),
             1.01,
             2.2,
             defaults.fan_pressure_ratio,
@@ -368,24 +472,29 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
             key="tf_fpr",
         )
         overall_pressure_ratio = st.slider(
-            "总压比 OPR",
+            tr("总压比 OPR", "Overall pressure ratio (OPR)"),
             2.0,
             60.0,
             defaults.overall_pressure_ratio,
             0.5,
             key="tf_opr",
+            help=tr(
+                "OPR 包括核心流经过风扇的增压，OPR = FPR × HPC 压比。",
+                "OPR includes compression by the fan in the core stream: "
+                "OPR = FPR × HPC pressure ratio.",
+            ),
         )
         turbine_inlet_temperature_k = st.slider(
-            "涡轮进口总温 TIT / K",
+            tr("涡轮进口总温 TIT / K", "Turbine entry temperature (TET) / K"),
             1_000,
             1_800,
             int(defaults.turbine_inlet_temperature_k),
             10,
             key="tf_tit",
         )
-        with st.expander("高级部件参数"):
+        with st.expander(tr("高级部件参数", "Advanced component parameters")):
             inlet_recovery = st.slider(
-                "进气道总压恢复",
+                tr("进气道总压恢复", "Intake stagnation-pressure recovery"),
                 0.85,
                 1.0,
                 defaults.inlet_pressure_recovery,
@@ -393,7 +502,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_inlet_recovery",
             )
             fan_efficiency = st.slider(
-                "风扇等熵效率",
+                tr("风扇等熵效率", "Fan isentropic efficiency"),
                 0.70,
                 1.0,
                 defaults.fan_efficiency,
@@ -401,7 +510,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_fan_efficiency",
             )
             hpc_efficiency = st.slider(
-                "HPC 等熵效率",
+                tr("HPC 等熵效率", "HPC isentropic efficiency"),
                 0.70,
                 1.0,
                 defaults.hpc_efficiency,
@@ -409,7 +518,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_hpc_efficiency",
             )
             hpt_efficiency = st.slider(
-                "HPT 等熵效率",
+                tr("HPT 等熵效率", "HPT isentropic efficiency"),
                 0.70,
                 1.0,
                 defaults.hpt_efficiency,
@@ -417,7 +526,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_hpt_efficiency",
             )
             lpt_efficiency = st.slider(
-                "LPT 等熵效率",
+                tr("LPT 等熵效率", "LPT isentropic efficiency"),
                 0.70,
                 1.0,
                 defaults.lpt_efficiency,
@@ -425,7 +534,10 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_lpt_efficiency",
             )
             high_mechanical = st.slider(
-                "高压轴机械效率",
+                tr(
+                    "高压轴机械效率",
+                    "High-pressure spool mechanical efficiency",
+                ),
                 0.95,
                 1.0,
                 defaults.high_spool_mechanical_efficiency,
@@ -433,7 +545,10 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_high_mechanical",
             )
             low_mechanical = st.slider(
-                "低压轴机械效率",
+                tr(
+                    "低压轴机械效率",
+                    "Low-pressure spool mechanical efficiency",
+                ),
                 0.95,
                 1.0,
                 defaults.low_spool_mechanical_efficiency,
@@ -441,7 +556,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_low_mechanical",
             )
             combustor_recovery = st.slider(
-                "燃烧室总压恢复",
+                tr("燃烧室总压恢复", "Combustor stagnation-pressure recovery"),
                 0.85,
                 1.0,
                 defaults.combustor_pressure_recovery,
@@ -449,7 +564,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_combustor_recovery",
             )
             combustion_efficiency = st.slider(
-                "燃烧效率",
+                tr("燃烧效率", "Combustion efficiency"),
                 0.90,
                 1.0,
                 defaults.combustion_efficiency,
@@ -457,7 +572,10 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_combustion_efficiency",
             )
             core_duct_recovery = st.slider(
-                "核心管道总压恢复",
+                tr(
+                    "核心管道总压恢复",
+                    "Core-duct stagnation-pressure recovery",
+                ),
                 0.85,
                 1.0,
                 defaults.core_duct_pressure_recovery,
@@ -465,7 +583,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_core_duct_recovery",
             )
             bypass_duct_recovery = st.slider(
-                "涵道总压恢复",
+                tr("涵道总压恢复", "Bypass-duct stagnation-pressure recovery"),
                 0.85,
                 1.0,
                 defaults.bypass_duct_pressure_recovery,
@@ -473,7 +591,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_bypass_duct_recovery",
             )
             core_nozzle_efficiency = st.slider(
-                "核心喷管效率",
+                tr("核心喷管效率", "Core nozzle efficiency"),
                 0.85,
                 1.0,
                 defaults.core_nozzle_efficiency,
@@ -481,7 +599,7 @@ def _render_sidebar_inputs() -> tuple[TurbofanInputs, str]:
                 key="tf_core_nozzle_efficiency",
             )
             bypass_nozzle_efficiency = st.slider(
-                "涵道喷管效率",
+                tr("涵道喷管效率", "Bypass nozzle efficiency"),
                 0.85,
                 1.0,
                 defaults.bypass_nozzle_efficiency,
@@ -530,13 +648,32 @@ _ISSUE_TEXT = {
     "NON_POSITIVE_NET_THRUST": "当前工况净推力非正",
     "SPOOL_POWER_RESIDUAL": "转子功率平衡残差超限",
 }
+_ISSUE_ENGLISH = {
+    "INVALID_OPR_OR_FPR": "OPR must exceed FPR and both must be in range",
+    "COMBUSTION_FAR_NOT_BRACKETED": (
+        "Target TET cannot be reached within the allowed fuel-air ratios"
+    ),
+    "COMBUSTION_EQUILIBRIUM_FAILED": "Equilibrium combustion solver failed",
+    "HPT_INSUFFICIENT_ENTHALPY": "Insufficient HPT enthalpy drop",
+    "LPT_INSUFFICIENT_ENTHALPY": "Insufficient LPT enthalpy drop",
+    "NO_AVAILABLE_NOZZLE_PRESSURE_RATIO": (
+        "No pressure ratio available for nozzle expansion"
+    ),
+    "NON_POSITIVE_NET_THRUST": "Non-positive net thrust",
+    "SPOOL_POWER_RESIDUAL": "Spool power-balance residual exceeds tolerance",
+}
 
 
 def _issues_text(issues: tuple[str, ...]) -> str:
-    return "；".join(_ISSUE_TEXT.get(issue, issue) for issue in issues)
+    return tr("；", "; ").join(
+        tr(_ISSUE_TEXT.get(issue, issue), _ISSUE_ENGLISH.get(issue, issue))
+        for issue in issues
+    )
 
 
 def render_turbofan_dashboard() -> None:
+    language = get_language()
+    option_label = partial(_option_label, language=language)
     case_import_sidebar()
     inputs, mechanism_choice = _render_sidebar_inputs()
     old_scan = st.session_state.get("tf_scan_signature")
@@ -546,117 +683,190 @@ def render_turbofan_dashboard() -> None:
         job = st.session_state.get("tf_scan_job")
         if job is not None:
             job.cancel()
-    st.title("双转子分排涡扇推进与燃烧分析")
-    st.caption(
-        "变比热物性 · 双转子功率匹配 · 双收敛喷管 · "
-        "Cantera 燃烧化学 · 安装后完全离线"
+    st.title(
+        tr(
+            "双转子分排涡扇推进与燃烧分析",
+            "Two-spool separate-flow turbofan: propulsion and combustion",
+        )
     )
-    with st.expander("模型假设与适用范围"):
-        _render_dashboard_assumptions(inputs)
+    st.caption(
+        tr(
+            "变比热物性 · 双转子功率匹配 · 双收敛喷管 · "
+            "Cantera 燃烧化学 · 安装后完全离线",
+            "Variable properties · Two-spool power balance · "
+            "Separate convergent nozzles · Cantera chemistry extension · "
+            "Offline after installation",
+        )
+    )
+    with st.expander(tr("模型假设与适用范围", "Model assumptions and scope")):
+        _render_dashboard_assumptions(inputs, language=language)
     try:
-        with st.spinner("正在求解涡扇设计点…"):
+        with st.spinner(
+            tr("正在求解涡扇设计点…", "Solving the turbofan design point…")
+        ):
             result = _cached_turbofan(inputs, mechanism_choice)
     except MechanismMissingError:
-        st.error("本地 HyChem A2NOx 机理尚未安装。")
+        st.error(
+            tr(
+                "本地 HyChem A2NOx 机理尚未安装。",
+                "The HyChem A2NOx mechanism is not installed locally.",
+            )
+        )
         st.code(MECHANISM_INSTALL_COMMAND, language="powershell")
-        st.info("也可以在侧栏明确选择 nDodecane-Reitz（不含 NOx 化学）。")
+        st.info(
+            tr(
+                "也可以在侧栏明确选择 nDodecane-Reitz（不含 NOx 化学）。",
+                "Alternatively, explicitly select nDodecane-Reitz "
+                "(no NOx chemistry) in the sidebar.",
+            )
+        )
         st.stop()
     if not result.valid:
-        st.error("当前工况无有效涡扇解：" + _issues_text(result.issues))
+        st.error(
+            tr("当前工况无有效涡扇解：", "No valid turbofan solution: ")
+            + _issues_text(result.issues)
+        )
         st.stop()
 
     assert result.metrics is not None
     assert result.thrust is not None
     metric_columns = st.columns(3) + st.columns(3)
     metric_columns[0].metric(
-        "净推力", f"{result.thrust.net_thrust_n / 1000:.2f} kN"
+        tr("净推力", "Net thrust"),
+        f"{result.thrust.net_thrust_n / 1000:.2f} kN",
     )
     metric_columns[1].metric(
-        "比推力", f"{result.metrics.specific_thrust_n_per_kg_s:.2f} N/(kg/s)"
+        tr("比推力", "Specific thrust"),
+        f"{result.metrics.specific_thrust_n_per_kg_s:.2f} N/(kg/s)",
+        help=tr(
+            "此模型按总进口空气流量（核心流 + 涵道流）归一化。",
+            "Net thrust per unit total inlet air mass flow (core + bypass). "
+            "This differs from the core-flow basis used in the AET notes.",
+        ),
     )
     metric_columns[2].metric(
-        "TSFC", f"{result.metrics.tsfc_kg_per_kn_h:.2f} kg/(kN·h)"
+        "TSFC",
+        f"{result.metrics.tsfc_kg_per_kn_h:.2f} kg/(kN·h)",
+        help=tr("推力耗油率", "Thrust-specific fuel consumption"),
     )
     metric_columns[3].metric(
-        "燃油空气比", f"{result.metrics.fuel_air_ratio:.5f}"
+        tr("燃油空气比", "Fuel-air ratio"),
+        f"{result.metrics.fuel_air_ratio:.5f}",
     )
     metric_columns[4].metric(
-        "实际 OPR", f"{result.metrics.actual_overall_pressure_ratio:.2f}"
+        tr("实际 OPR", "Actual OPR"),
+        f"{result.metrics.actual_overall_pressure_ratio:.2f}",
     )
     metric_columns[5].metric(
-        "总效率", f"{result.metrics.overall_efficiency:.2%}"
+        tr("总效率", "Overall efficiency"),
+        f"{result.metrics.overall_efficiency:.2%}",
     )
     if result.metrics.efficiency_split_note is not None:
         st.warning(
-            "此工况的喷流功率效率分解不适用：计入燃料增质、"
-            "而近似式未完整计入携带燃料动能，可能出现推进效率超过 100% "
-            "或喷流功率非正。热效率与推进效率留空，不作截断；"
-            "净推力、TSFC 和直接计算的总效率仍然保留。"
+            tr(
+                "此工况的喷流功率效率分解不适用：计入燃料增质、"
+                "而近似式未完整计入携带燃料动能，可能出现推进效率超过 100% "
+                "或喷流功率非正。热效率与推进效率留空，不作截断；"
+                "净推力、TSFC 和直接计算的总效率仍然保留。",
+                "The jet-power efficiency split is not applicable here: "
+                "fuel mass addition is included, but the approximation does "
+                "not fully account for carried-fuel kinetic energy. This may "
+                "give propulsive efficiency above 100% or non-positive jet "
+                "power. Thermal and propulsive efficiencies are left blank, "
+                "not clipped. Net thrust, TSFC and directly calculated "
+                "overall efficiency are retained.",
+            )
         )
 
     current_finite_rate_result = None
     current_map_result = None
-    tabs = st.tabs(TAB_LABELS)
+    tabs = st.tabs([option_label(label) for label in TAB_LABELS])
     with tabs[0]:
         st.plotly_chart(
-            plotly_station_conditions(result),
+            plotly_station_conditions(result, language=language),
             width="stretch",
             config=PLOTLY_CONFIG,
         )
-        st.dataframe(station_table(result), hide_index=True)
         st.dataframe(
-            metrics_table(result, include_notes=True), hide_index=True
+            localized_table(station_table(result), language), hide_index=True
+        )
+        st.dataframe(
+            localized_table(
+                metrics_table(result, include_notes=True), language
+            ),
+            hide_index=True,
         )
 
     with tabs[1]:
         st.plotly_chart(
-            plotly_thrust_waterfall(result),
+            plotly_thrust_waterfall(result, language=language),
             width="stretch",
             config=PLOTLY_CONFIG,
         )
         st.plotly_chart(
-            plotly_nozzle_operating_points(result),
+            plotly_nozzle_operating_points(result, language=language),
             width="stretch",
             config=PLOTLY_CONFIG,
         )
-        st.dataframe(thrust_table(result), hide_index=True)
-        st.dataframe(nozzle_table(result), hide_index=True)
+        st.dataframe(
+            localized_table(thrust_table(result), language), hide_index=True
+        )
+        st.dataframe(
+            localized_table(nozzle_table(result), language), hide_index=True
+        )
 
     with tabs[2]:
         st.plotly_chart(
-            plotly_spool_power(result),
+            plotly_spool_power(result, language=language),
             width="stretch",
             config=PLOTLY_CONFIG,
         )
-        st.dataframe(spool_table(result), hide_index=True)
-        st.caption(
-            f"高压转子相对残差：{result.metrics.high_spool_relative_residual:.3e}"
+        st.dataframe(
+            localized_table(spool_table(result), language), hide_index=True
         )
         st.caption(
-            f"低压转子相对残差：{result.metrics.low_spool_relative_residual:.3e}"
+            tr("高压转子相对残差：", "High-pressure spool relative residual: ")
+            + f"{result.metrics.high_spool_relative_residual:.3e}"
+        )
+        st.caption(
+            tr("低压转子相对残差：", "Low-pressure spool relative residual: ")
+            + f"{result.metrics.low_spool_relative_residual:.3e}"
         )
 
     with tabs[3]:
         assert result.combustion is not None
         st.plotly_chart(
-            plotly_equilibrium_species(result.combustion),
+            plotly_equilibrium_species(result.combustion, language=language),
             width="stretch",
             config=PLOTLY_CONFIG,
         )
         st.dataframe(
-            equilibrium_species_table(result.combustion), hide_index=True
+            localized_table(
+                equilibrium_species_table(result.combustion), language
+            ),
+            hide_index=True,
         )
         if result.combustion.supports_nox:
-            st.caption("当前机理包含 NO/NO₂/N₂O 高温气相化学。")
+            st.caption(
+                tr(
+                    "当前机理包含 NO/NO₂/N₂O 高温气相化学。",
+                    "The selected mechanism includes high-temperature "
+                    "gas-phase NO/NO₂/N₂O chemistry.",
+                )
+            )
         else:
             st.warning(
-                "当前备用机理不含 NOx 化学；界面不会生成虚假 NOx 数据。"
+                tr(
+                    "当前备用机理不含 NOx 化学；界面不会生成虚假 NOx 数据。",
+                    "The fallback mechanism has no NOx chemistry; "
+                    "no NOx data are fabricated.",
+                )
             )
 
-        _render_combustion_provenance(mechanism_choice)
+        _render_combustion_provenance(mechanism_choice, language=language)
 
         primary_phi = st.slider(
-            "主燃区局部当量比",
+            tr("主燃区局部当量比", "Primary-zone local equivalence ratio"),
             0.5,
             1.2,
             0.8,
@@ -664,7 +874,7 @@ def render_turbofan_dashboard() -> None:
             key="tf_primary_phi",
         )
         residence_time_ms = st.slider(
-            "最大平均停留时间 / ms",
+            tr("最大平均停留时间 / ms", "Maximum mean residence time / ms"),
             0.1,
             50.0,
             2.0,
@@ -684,7 +894,7 @@ def render_turbofan_dashboard() -> None:
             st.session_state.pop("tf_finite_rate_result", None)
             st.session_state.pop("tf_finite_rate_signature", None)
         if st.button(
-            "运行有限速率化学",
+            tr("运行有限速率化学", "Run finite-rate chemistry"),
             type="primary",
             key="tf_run_finite_rate",
         ):
@@ -711,25 +921,44 @@ def render_turbofan_dashboard() -> None:
             )
         if current_finite_rate_result is not None:
             st.plotly_chart(
-                plotly_finite_rate(current_finite_rate_result),
+                plotly_finite_rate(
+                    current_finite_rate_result, language=language
+                ),
                 width="stretch",
                 config=PLOTLY_CONFIG,
             )
             st.dataframe(
-                finite_rate_table(current_finite_rate_result),
+                localized_table(
+                    finite_rate_table(current_finite_rate_result), language
+                ),
                 hide_index=True,
             )
-            st.caption(current_finite_rate_result.disclaimer)
             st.caption(
-                "停留时间按反应器质量/流率控制；这是均相模型的平均值，"
-                "不代表真实燃烧室的停留时间分布。"
+                tr(
+                    "理想化全混主燃区后接绝热掺混；"
+                    "结果对所用化学机理与停留时间敏感。",
+                    current_finite_rate_result.disclaimer,
+                )
+            )
+            st.caption(
+                tr(
+                    "停留时间按反应器质量/流率控制；这是均相模型的平均值，"
+                    "不代表真实燃烧室的停留时间分布。",
+                    "Mean residence time is controlled as reactor mass / "
+                    "mass flow rate. This homogeneous-reactor mean does not "
+                    "represent a real combustor residence-time distribution.",
+                )
             )
             if current_finite_rate_result.issues:
                 st.warning("；".join(current_finite_rate_result.issues))
 
     with tabs[4]:
         st.info(
-            "二维参数研究只在用户点击运行按钮后计算，普通页面重绘不会启动网格求解。"
+            tr(
+                "二维参数研究只在用户点击运行按钮后计算，普通页面重绘不会启动网格求解。",
+                "Two-dimensional parametric studies run only on request; "
+                "ordinary page reruns do not start a grid calculation.",
+            )
         )
         map_labels = {
             "BPR / FPR": "bpr_fpr",
@@ -737,12 +966,13 @@ def render_turbofan_dashboard() -> None:
             "高度 / Mach": "altitude_mach",
         }
         selected_map_label = st.selectbox(
-            "参数图类型",
+            tr("参数图类型", "Parametric map"),
             tuple(map_labels),
             key="tf_map_kind",
+            format_func=option_label,
         )
         resolution = st.select_slider(
-            "网格分辨率",
+            tr("网格分辨率", "Grid resolution"),
             options=(21, 31, 41, 61),
             value=31,
             key="tf_map_resolution",
@@ -753,9 +983,10 @@ def render_turbofan_dashboard() -> None:
             "TSFC": "tsfc_kg_per_kn_h",
         }
         selected_metric_label = st.selectbox(
-            "参数图指标",
+            tr("参数图指标", "Map output quantity"),
             tuple(metric_labels),
             key="tf_map_metric",
+            format_func=option_label,
         )
         selected_metric = metric_labels[selected_metric_label]
         map_kind = map_labels[selected_map_label]
@@ -778,30 +1009,44 @@ def render_turbofan_dashboard() -> None:
                 plotly_turbofan_map(
                     current_map_result,
                     metric=selected_metric,
+                    language=language,
                 ),
                 width="stretch",
                 config=PLOTLY_CONFIG,
             )
-            st.dataframe(map_table(current_map_result), hide_index=True)
+            st.dataframe(
+                localized_table(map_table(current_map_result), language),
+                hide_index=True,
+            )
             st.json(dict(current_map_result.issue_counts))
 
     with tabs[5]:
-        st.info("论文图使用 Matplotlib；PNG 导出固定为 600 dpi。")
+        st.info(
+            tr(
+                "论文图使用 Matplotlib；PNG 导出固定为 600 dpi。",
+                "Publication figures use Matplotlib; "
+                "PNG export is fixed at 600 dpi.",
+            )
+        )
         paper_choices = {
             "站位温度与压力": (
-                lambda: matplotlib_station_conditions(result),
+                lambda: matplotlib_station_conditions(
+                    result, language=language
+                ),
                 "turbofan_stations",
             ),
             "推力分解": (
-                lambda: matplotlib_thrust_breakdown(result),
+                lambda: matplotlib_thrust_breakdown(result, language=language),
                 "turbofan_thrust",
             ),
             "双转子功率平衡": (
-                lambda: matplotlib_spool_balance(result),
+                lambda: matplotlib_spool_balance(result, language=language),
                 "turbofan_spools",
             ),
             "平衡燃烧组分": (
-                lambda: matplotlib_equilibrium_species(result.combustion),
+                lambda: matplotlib_equilibrium_species(
+                    result.combustion, language=language
+                ),
                 "equilibrium_species",
             ),
         }
@@ -810,14 +1055,16 @@ def render_turbofan_dashboard() -> None:
                 lambda: matplotlib_turbofan_map(
                     current_map_result,
                     metric=selected_metric,
+                    language=language,
                 ),
                 "turbofan_map",
             )
 
         selected_paper = st.selectbox(
-            "论文图类型",
+            tr("论文图类型", "Publication figure"),
             tuple(paper_choices),
             key="tf_paper_choice",
+            format_func=option_label,
         )
         paper_factory, stem = paper_choices[selected_paper]
         publication_signature = _publication_signature(
@@ -828,7 +1075,10 @@ def render_turbofan_dashboard() -> None:
             current_map_result,
         )
         prepare_requested = st.button(
-            "准备论文图与下载文件",
+            tr(
+                "准备论文图与下载文件",
+                "Prepare publication figure and downloads",
+            ),
             type="primary",
             key="tf_prepare_publication",
         )
@@ -841,7 +1091,8 @@ def render_turbofan_dashboard() -> None:
             )
         except Exception as exc:
             st.error(
-                f"Publication preparation failed: {type(exc).__name__}: {exc}"
+                tr("论文图准备失败：", "Publication preparation failed: ")
+                + f"{type(exc).__name__}: {exc}"
             )
             prepared = None
         if (
@@ -849,23 +1100,23 @@ def render_turbofan_dashboard() -> None:
             and st.session_state.get("tf_publication_signature")
             == publication_signature
         ):
-            st.image(prepared["png"], caption=selected_paper)
+            st.image(prepared["png"], caption=option_label(selected_paper))
             st.download_button(
-                "下载 PNG（600 dpi）",
+                tr("下载 PNG（600 dpi）", "Download PNG (600 dpi)"),
                 data=prepared["png"],
                 file_name=f"{stem}.png",
                 mime="image/png",
                 key="tf_download_png",
             )
             st.download_button(
-                "下载 SVG",
+                tr("下载 SVG", "Download SVG"),
                 data=prepared["svg"],
                 file_name=f"{stem}.svg",
                 mime="image/svg+xml",
                 key="tf_download_svg",
             )
             st.download_button(
-                "下载 PDF",
+                tr("下载 PDF", "Download PDF"),
                 data=prepared["pdf"],
                 file_name=f"{stem}.pdf",
                 mime="application/pdf",
@@ -874,7 +1125,9 @@ def render_turbofan_dashboard() -> None:
 
         assumptions = input_assumptions_payload(inputs, mechanism_choice)
         st.download_button(
-            "下载输入与假设 JSON",
+            tr(
+                "下载输入与假设 JSON", "Download inputs and assumptions (JSON)"
+            ),
             data=json_bytes(assumptions),
             file_name="turbofan_inputs.json",
             mime="application/json",
@@ -901,7 +1154,7 @@ def render_turbofan_dashboard() -> None:
             )
         for index, (filename, frame) in enumerate(research_tables.items()):
             st.download_button(
-                f"下载 {filename}",
+                tr(f"下载 {filename}", f"Download {filename}"),
                 data=csv_bytes(frame),
                 file_name=filename,
                 mime="text/csv",

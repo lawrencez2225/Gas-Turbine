@@ -185,7 +185,7 @@ def test_plotly_heatmaps_show_two_masked_61_by_61_maps(
     assert list(chart.data[0].y[[0, -1]]) == pytest.approx([1_000.0, 1_800.0])
     assert chart.layout.xaxis.title.text == "Compressor pressure ratio, rp [-]"
     assert (
-        chart.layout.yaxis.title.text == "Turbine inlet temperature, TIT [K]"
+        chart.layout.yaxis.title.text == "Turbine entry temperature, TET [K]"
     )
     assert {trace.name for trace in chart.data[2:]} == {"Selected", "Optimum"}
 
@@ -260,3 +260,61 @@ def test_ts_renderers_accept_precomputed_process_paths() -> None:
     )
     assert paper.axes[0].lines[0].get_linestyle() == "-"
     assert paper.axes[0].lines[1].get_linestyle() == "--"
+
+
+@pytest.mark.parametrize(
+    "figure_name, fixture_name",
+    (
+        ("plotly_ts_diagram", "cycles"),
+        ("plotly_sweep", "pressure_sweep"),
+        ("plotly_heatmaps", "performance_map"),
+        ("plotly_energy_sankeys", "cycles"),
+    ),
+)
+def test_cycle_chart_language_changes_labels_not_values(
+    figure_name, fixture_name, request
+) -> None:
+    figures = importlib.import_module("gas_turbine_cycle.figures")
+    data = request.getfixturevalue(fixture_name)
+    if figure_name == "plotly_ts_diagram":
+        args = data
+    elif fixture_name == "cycles":
+        args = (data[0],)
+    else:
+        args = (data,)
+    render = getattr(figures, figure_name)
+    english = render(*args, language="en")
+    chinese = render(*args, language="zh")
+
+    assert english.layout.title.text != chinese.layout.title.text
+    assert len(english.data) == len(chinese.data)
+    for english_trace, chinese_trace in zip(
+        english.data, chinese.data, strict=True
+    ):
+        if english_trace.type == "sankey":
+            np.testing.assert_array_equal(
+                english_trace.link.value, chinese_trace.link.value
+            )
+        else:
+            for coordinate in ("x", "y", "z"):
+                english_values = getattr(english_trace, coordinate, None)
+                chinese_values = getattr(chinese_trace, coordinate, None)
+                if english_values is not None:
+                    np.testing.assert_array_equal(
+                        english_values, chinese_values
+                    )
+
+
+def test_ts_chinese_labels_and_markers_preserve_actual_ideal_paths() -> None:
+    figures = importlib.import_module("gas_turbine_cycle.figures")
+    actual = _paths_frame("actual")
+    ideal = _paths_frame("ideal", entropy_offset=-0.03)
+    interactive = figures.plotly_ts_diagram(actual, ideal, language="zh")
+    paper = figures.matplotlib_ts_diagram(actual, ideal, language="zh")
+
+    assert [trace.name for trace in interactive.data] == ["实际", "理想"]
+    assert interactive.data[0].marker.symbol == "circle"
+    assert interactive.data[1].marker.symbol == "square"
+    assert "过程" in interactive.data[0].hovertemplate
+    assert paper.axes[0].lines[0].get_label() == "实际"
+    assert paper.axes[0].lines[1].get_label() == "理想"

@@ -1,6 +1,9 @@
 """Shared visual tokens; no global Plotly templates or Matplotlib mutation."""
 
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
+from matplotlib.text import Text
 
 BLUE = "#0071E3"
 ORANGE = "#B66A18"
@@ -43,9 +46,20 @@ PAPER_SCALES = {
     for name, stops in PLOTLY_SCALES.items()
 }
 
+_AVAILABLE_FONTS = {font.name for font in fontManager.ttflist}
+_CJK_FONTS = (
+    "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei",
+)
 PAPER_RC = {
     "font.family": "sans-serif",
-    "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+    # Local CJK fallbacks keep Chinese publication exports readable offline.
+    "font.sans-serif": [
+        family
+        for family in (
+            "Arial", *_CJK_FONTS, "Helvetica", "DejaVu Sans",
+        )
+        if family in _AVAILABLE_FONTS
+    ],
     "font.size": 9.0,
     "text.color": INK,
     "axes.titlesize": 10.5,
@@ -72,3 +86,20 @@ PAPER_RC = {
     "ps.fonttype": 42,
     "svg.fonttype": "none",
 }
+
+
+def apply_paper_fonts(figure: Figure) -> Figure:
+    """Apply offline fallbacks to labels added after an rc_context closes."""
+    families = PAPER_RC["font.sans-serif"]
+    cjk_families = [family for family in _CJK_FONTS if family in families]
+    chinese_first = cjk_families + [
+        family for family in families if family not in cjk_families
+    ]
+    for text in figure.findobj(match=Text):
+        # MathText does not use the usual fallback chain for non-math text.
+        # Mixed Chinese/formula labels therefore need a local CJK font first.
+        has_chinese = any(
+            "\u4e00" <= char <= "\u9fff" for char in text.get_text()
+        )
+        text.set_fontfamily(chinese_first if has_chinese else families)
+    return figure

@@ -55,6 +55,19 @@ macOS/Linux：在已初始化 Conda 的终端进入项目目录，运行 `bash s
 
 ## 主要功能
 
+### 中英双语界面
+
+左侧顶部的 **语言 / Language** 可切换 **中文 / English**，三个模型共用
+同一个选择。语言仅控制界面与图表文字，不改变输入、单位、公式或计算结果；
+CSV/JSON 的机器可读字段保持兼容，PNG 论文图仍为 600 dpi。
+
+英文术语与说明依据用户提供的 *Aircraft Engine Technology 2025–26* 讲义：
+使用 stagnation temperature/pressure、turbine entry temperature、gross/net
+thrust、ram drag、propulsive/thermal/overall efficiency 等术语。
+英文将项目“完整版”称为 **Extended aircraft-engine model**，表示功能扩展，
+不暗示经过真实发动机验证。教材术语、页码与模型边界见
+[双语术语说明](docs/ui-language.md)。无需在线翻译或额外依赖。
+
 ### 航空发动机简化模型（AET 教材）
 
 启动后从侧栏选择 **航空发动机简化模型**。原简化循环页面仍保留，入口为 **变物性循环分析**。

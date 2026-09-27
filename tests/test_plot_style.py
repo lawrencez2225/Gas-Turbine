@@ -1,5 +1,6 @@
 """Visual tokens preserve evidence and global plotting defaults."""
 
+import logging
 from io import BytesIO
 
 import matplotlib as mpl
@@ -17,15 +18,61 @@ from gas_turbine_cycle.plot_style import (
     GRID,
     INK,
     ORANGE,
+    PAPER_RC,
     PAPER_SCALES,
     PLOTLY_FONT,
     PLOTLY_SCALES,
+    apply_paper_fonts,
 )
 from gas_turbine_cycle.turbofan_figures import (
     matplotlib_turbofan_map,
     plotly_turbofan_map,
 )
 from gas_turbine_cycle.turbofan_models import TurbofanMapData
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("fmt", ["png", "svg", "pdf"])
+def test_mixed_mathtext_export_has_no_missing_glyphs(language, fmt, caplog):
+    cjk_fonts = {
+        "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei",
+    }
+    if language == "zh" and not cjk_fonts.intersection(
+        PAPER_RC["font.sans-serif"]
+    ):
+        pytest.skip("No local CJK font available; no font is downloaded")
+    figure, axis = plt.subplots(figsize=(4, 3))
+    axis.set_xlabel(
+        r"循环：$q_{in}=w_{net}+q_{out}$"
+        if language == "zh" else r"Cycle: $q_{in}=w_{net}+q_{out}$"
+    )
+    axis.set_ylabel(
+        "摩尔分数 $X$ [-]" if language == "zh" else "Mole fraction, $X$ [-]"
+    )
+    before = dict(mpl.rcParams)
+    try:
+        apply_paper_fonts(figure)
+        with caplog.at_level(logging.WARNING, logger="matplotlib.mathtext"):
+            payload = figure_bytes(figure, fmt)
+        assert payload
+        assert not any(
+            "does not have a glyph" in record.getMessage()
+            for record in caplog.records
+        )
+        assert dict(mpl.rcParams) == before
+    finally:
+        plt.close(figure)
+
+
+def test_paper_fonts_do_not_require_a_local_cjk_font(monkeypatch):
+    monkeypatch.setitem(PAPER_RC, "font.sans-serif", ["DejaVu Sans"])
+    figure, axis = plt.subplots()
+    axis.set_title("循环效率 / Cycle efficiency")
+    try:
+        assert apply_paper_fonts(figure) is figure
+        assert axis.title.get_fontfamily() == ["DejaVu Sans"]
+    finally:
+        plt.close(figure)
 
 
 def test_line_style_preserves_numbers_gaps_and_local_defaults():

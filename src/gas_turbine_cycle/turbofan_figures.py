@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 from matplotlib.figure import Figure
 from plotly.subplots import make_subplots
 
+from .i18n import tr
 from .plot_style import (
     BLUE,
     GRID,
@@ -22,6 +23,7 @@ from .plot_style import (
     PLOTLY_FONT,
     PLOTLY_SCALES,
     TEAL,
+    apply_paper_fonts,
 )
 from .turbofan_models import (
     STATION_ORDER,
@@ -43,7 +45,7 @@ _PAPER_RC = PAPER_RC
 _MAP_METRICS = {
     "net_thrust_kn": ("Net thrust", "kN", "blue"),
     "specific_thrust_n_per_kg_s": (
-        "Specific thrust",
+        "Specific thrust (total air flow)",
         "N/(kg/s)",
         "teal",
     ),
@@ -54,7 +56,7 @@ _AXIS_LABELS = {
     "fan_pressure_ratio": "Fan pressure ratio, pi_f [-]",
     "bypass_ratio": "Bypass ratio, BPR [-]",
     "overall_pressure_ratio": "Overall pressure ratio, OPR [-]",
-    "turbine_inlet_temperature_k": "Turbine inlet temperature, TIT [K]",
+    "turbine_inlet_temperature_k": "Turbine entry temperature, TET [K]",
     "flight_mach": "Flight Mach number, M0 [-]",
     "altitude_m": "Altitude, h [m]",
 }
@@ -120,11 +122,20 @@ def _paper_subplots(*args, **kwargs):
         return plt.subplots(*args, layout="constrained", **kwargs)
 
 
-def plotly_station_conditions(result: TurbofanResult) -> go.Figure:
+def plotly_station_conditions(
+    result: TurbofanResult, *, language: str = "en"
+) -> go.Figure:
     """Plot solved station temperature and pressure in the standard order."""
     stations = _ordered_stations(result)
     labels = list(STATION_ORDER)
-    kinds = [station.kind for station in stations]
+    kinds = [
+        tr(
+            "静态" if station.kind == "static" else "总态",
+            station.kind,
+            language=language,
+        )
+        for station in stations
+    ]
     temperatures = [station.temperature_k for station in stations]
     pressures_kpa = [station.pressure_pa / 1_000.0 for station in stations]
     custom = list(zip(kinds, pressures_kpa, strict=True))
@@ -137,11 +148,15 @@ def plotly_station_conditions(result: TurbofanResult) -> go.Figure:
             y=temperatures,
             customdata=custom,
             mode="markers",
-            name="Temperature",
+            name=tr("温度", "Temperature", language=language),
             marker={"size": 7, "symbol": "circle-open", "color": BLUE},
             hovertemplate=(
-                "Station %{x} (%{customdata[0]})<br>"
-                "T = %{y:.1f} K<br>p = %{customdata[1]:.2f} kPa"
+                tr(
+                    "截面 %{x}（%{customdata[0]}）<br>",
+                    "Station %{x} (%{customdata[0]})<br>",
+                    language=language,
+                )
+                + "T = %{y:.1f} K<br>p = %{customdata[1]:.2f} kPa"
                 "<extra></extra>"
             ),
         ),
@@ -153,18 +168,30 @@ def plotly_station_conditions(result: TurbofanResult) -> go.Figure:
             y=pressures_kpa,
             customdata=kinds,
             mode="markers",
-            name="Pressure",
+            name=tr("压力", "Pressure", language=language),
             marker={"size": 7, "symbol": "square-open", "color": ORANGE},
             hovertemplate=(
-                "Station %{x} (%{customdata})<br>p = %{y:.2f} kPa"
-                "<extra></extra>"
+                tr(
+                    "截面 %{x}（%{customdata}）<br>p = %{y:.2f} kPa",
+                    "Station %{x} (%{customdata})<br>p = %{y:.2f} kPa",
+                    language=language,
+                )
+                + "<extra></extra>"
             ),
         ),
         secondary_y=True,
     )
     for path_name, path, dash in (
-        ("Core flow path", _CORE_STATION_PATH, "solid"),
-        ("Bypass flow path", _BYPASS_STATION_PATH, "dash"),
+        (
+            tr("核心流路", "Core flow path", language=language),
+            _CORE_STATION_PATH,
+            "solid",
+        ),
+        (
+            tr("外涵流路", "Bypass flow path", language=language),
+            _BYPASS_STATION_PATH,
+            "dash",
+        ),
     ):
         path_stations = [by_label[label] for label in path]
         figure.add_trace(
@@ -192,23 +219,39 @@ def plotly_station_conditions(result: TurbofanResult) -> go.Figure:
             secondary_y=True,
         )
     figure.update_xaxes(
-        title_text="Standard flow station",
+        title_text=tr(
+            "标准流动截面", "Standard flow station", language=language
+        ),
         categoryorder="array",
         categoryarray=labels,
     )
     figure.update_yaxes(
-        title_text="Station temperature, T or Tt [K]",
+        title_text=tr(
+            "截面温度 T 或 Tt [K]",
+            "Station temperature, T or Tt [K]",
+            language=language,
+        ),
         secondary_y=False,
     )
     figure.update_yaxes(
-        title_text="Station pressure, p or Pt [kPa]",
+        title_text=tr(
+            "截面压力 p 或 Pt [kPa]",
+            "Station pressure, p or Pt [kPa]",
+            language=language,
+        ),
         type="log",
         secondary_y=True,
     )
-    return _style_plotly(figure, "Turbofan station conditions", height=540)
+    return _style_plotly(
+        figure,
+        tr("涡扇截面参数", "Turbofan station conditions", language=language),
+        height=540,
+    )
 
 
-def plotly_thrust_waterfall(result: TurbofanResult) -> go.Figure:
+def plotly_thrust_waterfall(
+    result: TurbofanResult, *, language: str = "en"
+) -> go.Figure:
     """Show the additive thrust ledger and its exact net-thrust total."""
     _require_fields(result, "core_nozzle", "bypass_nozzle", "thrust")
     values_kn = (
@@ -221,11 +264,11 @@ def plotly_thrust_waterfall(result: TurbofanResult) -> go.Figure:
     figure = go.Figure(
         go.Waterfall(
             x=(
-                "Core momentum",
-                "Bypass momentum",
-                "Pressure thrust",
-                "Ram drag",
-                "Net thrust",
+                tr("核心流动量推力", "Core momentum", language=language),
+                tr("外涵流动量推力", "Bypass momentum", language=language),
+                tr("压力推力", "Pressure thrust", language=language),
+                tr("冲压阻力", "Ram drag", language=language),
+                tr("净推力", "Net thrust", language=language),
             ),
             y=values_kn,
             measure=("relative", "relative", "relative", "relative", "total"),
@@ -239,19 +282,39 @@ def plotly_thrust_waterfall(result: TurbofanResult) -> go.Figure:
             hovertemplate="%{x}<br>%{y:.3f} kN<extra></extra>",
         )
     )
-    figure.update_yaxes(title_text="Thrust contribution [kN]")
+    figure.update_yaxes(
+        title_text=tr(
+            "推力分量 [kN]", "Thrust contribution [kN]", language=language
+        )
+    )
     figure.update_layout(showlegend=False)
-    return _style_plotly(figure, "Net-thrust accounting", height=510)
+    return _style_plotly(
+        figure,
+        tr("净推力分解", "Net-thrust accounting", language=language),
+        height=510,
+    )
 
 
-def _nozzle_labels_and_values(result: TurbofanResult):
+def _nozzle_labels_and_values(result: TurbofanResult, *, language: str = "en"):
     _require_fields(result, "ambient", "core_nozzle", "bypass_nozzle")
     named_nozzles = (
-        ("Core nozzle", result.core_nozzle),
-        ("Bypass nozzle", result.bypass_nozzle),
+        (
+            tr("核心流喷管", "Core nozzle", language=language),
+            result.core_nozzle,
+        ),
+        (
+            tr("外涵流喷管", "Bypass nozzle", language=language),
+            result.bypass_nozzle,
+        ),
     )
     labels = tuple(
-        f"{name} ({'CHOKED' if nozzle.choked else 'UNCHOKED'})"
+        f"{name} ("
+        + (
+            tr("阻塞", "CHOKED", language=language)
+            if nozzle.choked
+            else tr("未阻塞", "UNCHOKED", language=language)
+        )
+        + ")"
         for name, nozzle in named_nozzles
     )
 
@@ -276,17 +339,35 @@ def _nozzle_labels_and_values(result: TurbofanResult):
     return labels, inlet, critical, exit_pressure, ambient, exit_mach
 
 
-def plotly_nozzle_operating_points(result: TurbofanResult) -> go.Figure:
+def plotly_nozzle_operating_points(
+    result: TurbofanResult, *, language: str = "en"
+) -> go.Figure:
     """Compare core/bypass pressures and exit Mach numbers by category."""
     labels, inlet, critical, exit_pressure, ambient, exit_mach = (
-        _nozzle_labels_and_values(result)
+        _nozzle_labels_and_values(result, language=language)
     )
     figure = make_subplots(specs=[[{"secondary_y": True}]])
     pressure_series = (
-        (inlet, "Inlet pressure, Pt", BLUE),
-        (critical, "Critical pressure, p*", ORANGE),
-        (exit_pressure, "Exit pressure, pe", TEAL),
-        (ambient, "Ambient pressure, p0", NEUTRAL),
+        (
+            inlet,
+            tr("进口总压 Pt", "Inlet pressure, Pt", language=language),
+            BLUE,
+        ),
+        (
+            critical,
+            tr("临界压力 p*", "Critical pressure, p*", language=language),
+            ORANGE,
+        ),
+        (
+            exit_pressure,
+            tr("出口压力 pe", "Exit pressure, pe", language=language),
+            TEAL,
+        ),
+        (
+            ambient,
+            tr("环境压力 p0", "Ambient pressure, p0", language=language),
+            NEUTRAL,
+        ),
     )
     for values, name, color in pressure_series:
         figure.add_trace(
@@ -306,7 +387,7 @@ def plotly_nozzle_operating_points(result: TurbofanResult) -> go.Figure:
             x=labels,
             y=exit_mach,
             mode="markers",
-            name="Exit Mach, Me",
+            name=tr("出口马赫数 Me", "Exit Mach, Me", language=language),
             marker={
                 "color": RED,
                 "symbol": "diamond-open",
@@ -319,15 +400,24 @@ def plotly_nozzle_operating_points(result: TurbofanResult) -> go.Figure:
     )
     figure.update_layout(barmode="group")
     figure.update_yaxes(
-        title_text="Pressure [kPa]",
+        title_text=tr("压力 [kPa]", "Pressure [kPa]", language=language),
         type="log",
         secondary_y=False,
     )
     figure.update_yaxes(
-        title_text="Exit Mach number, Me [-]", secondary_y=True
+        title_text=tr(
+            "出口马赫数 Me [-]", "Exit Mach number, Me [-]", language=language
+        ),
+        secondary_y=True,
     )
     return _style_plotly(
-        figure, "Separate-flow nozzle operating points", height=550
+        figure,
+        tr(
+            "分排气喷管工作状态",
+            "Separate-flow nozzle operating points",
+            language=language,
+        ),
+        height=550,
     )
 
 
@@ -347,7 +437,9 @@ def _spool_values(
     return values
 
 
-def plotly_spool_power(result: TurbofanResult) -> go.Figure:
+def plotly_spool_power(
+    result: TurbofanResult, *, language: str = "en"
+) -> go.Figure:
     """Render exact high- and low-spool power allocations."""
     _require_fields(result, "high_spool", "low_spool")
     mass_flow = result.inputs.core_air_mass_flow_kg_s
@@ -358,12 +450,12 @@ def plotly_spool_power(result: TurbofanResult) -> go.Figure:
         result.low_spool, mass_flow
     )
     labels = (
-        "HPT gas power",
-        "Delivered to HPC",
-        "HP mechanical loss",
-        "LPT gas power",
-        "Delivered to fan",
-        "LP mechanical loss",
+        tr("高压涡轮燃气功率", "HPT gas power", language=language),
+        tr("传给高压压气机的功率", "Delivered to HPC", language=language),
+        tr("高压轴机械损失", "HP mechanical loss", language=language),
+        tr("低压涡轮燃气功率", "LPT gas power", language=language),
+        tr("传给风扇的功率", "Delivered to fan", language=language),
+        tr("低压轴机械损失", "LP mechanical loss", language=language),
     )
     figure = go.Figure(
         go.Sankey(
@@ -405,7 +497,11 @@ def plotly_spool_power(result: TurbofanResult) -> go.Figure:
     figure.update_layout(
         annotations=[
             {
-                "text": "High spool: HPT to HPC",
+                "text": tr(
+                    "高压轴：高压涡轮 → 高压压气机",
+                    "High spool: HPT to HPC",
+                    language=language,
+                ),
                 "x": 0.20,
                 "y": 1.05,
                 "xref": "paper",
@@ -414,7 +510,11 @@ def plotly_spool_power(result: TurbofanResult) -> go.Figure:
                 "font": {"color": INK, "size": 13},
             },
             {
-                "text": "Low spool: LPT to fan",
+                "text": tr(
+                    "低压轴：低压涡轮 → 风扇",
+                    "Low spool: LPT to fan",
+                    language=language,
+                ),
                 "x": 0.80,
                 "y": 1.05,
                 "xref": "paper",
@@ -424,7 +524,11 @@ def plotly_spool_power(result: TurbofanResult) -> go.Figure:
             },
         ]
     )
-    return _style_plotly(figure, "Two-spool power balance", height=500)
+    return _style_plotly(
+        figure,
+        tr("双轴功率平衡", "Two-spool power balance", language=language),
+        height=500,
+    )
 
 
 def _filtered_species(
@@ -454,20 +558,25 @@ def _split_species(combustion: CombustionResult):
     return major, trace
 
 
-def plotly_equilibrium_species(combustion: CombustionResult) -> go.Figure:
+def plotly_equilibrium_species(
+    combustion: CombustionResult, *, language: str = "en"
+) -> go.Figure:
     """Separate equilibrium mole fractions into major and trace panels."""
     major, trace = _split_species(combustion)
     figure = make_subplots(
         rows=1,
         cols=2,
         horizontal_spacing=0.13,
-        subplot_titles=("Major species", "Trace species"),
+        subplot_titles=(
+            tr("主要组分", "Major species", language=language),
+            tr("微量组分", "Trace species", language=language),
+        ),
     )
     figure.add_trace(
         go.Bar(
             x=[name for name, _ in major],
             y=[value for _, value in major],
-            name="Major species",
+            name=tr("主要组分", "Major species", language=language),
             marker={"color": BLUE},
             hovertemplate="%{x}<br>X = %{y:.5f}<extra></extra>",
         ),
@@ -478,7 +587,7 @@ def plotly_equilibrium_species(combustion: CombustionResult) -> go.Figure:
         go.Bar(
             x=[name for name, _ in trace],
             y=[value for _, value in trace],
-            name="Trace species",
+            name=tr("微量组分", "Trace species", language=language),
             marker={"color": ORANGE},
             hovertemplate="%{x}<br>X = %{y:.3e}<extra></extra>",
         ),
@@ -486,14 +595,28 @@ def plotly_equilibrium_species(combustion: CombustionResult) -> go.Figure:
         col=2,
     )
     figure.update_yaxes(
-        title_text="Mole fraction, X [-]", type="linear", row=1, col=1
+        title_text=tr(
+            "摩尔分数 X [-]", "Mole fraction, X [-]", language=language
+        ),
+        type="linear",
+        row=1,
+        col=1,
     )
     figure.update_yaxes(
-        title_text="Mole fraction, X [-]", type="log", row=1, col=2
+        title_text=tr(
+            "摩尔分数 X [-]", "Mole fraction, X [-]", language=language
+        ),
+        type="log",
+        row=1,
+        col=2,
     )
     return _style_plotly(
         figure,
-        f"Equilibrium product species ({combustion.mechanism_key})",
+        tr(
+            f"平衡燃烧产物组分（{combustion.mechanism_key}）",
+            f"Equilibrium product species ({combustion.mechanism_key})",
+            language=language,
+        ),
         height=520,
     )
 
@@ -524,7 +647,9 @@ def _positive_or_nan(value: float) -> float:
     return value if isfinite(value) and value > 0.0 else float("nan")
 
 
-def plotly_finite_rate(finite_rate: FiniteRateResult) -> go.Figure:
+def plotly_finite_rate(
+    finite_rate: FiniteRateResult, *, language: str = "en"
+) -> go.Figure:
     """Plot finite-rate temperature and dry-emission residence-time trends."""
     ordered = tuple(
         sorted(finite_rate.points, key=lambda point: point.residence_time_s)
@@ -545,13 +670,27 @@ def plotly_finite_rate(finite_rate: FiniteRateResult) -> go.Figure:
         cols=2,
         horizontal_spacing=0.14,
         subplot_titles=(
-            "Primary-zone and diluted temperature",
-            "Dry emissions",
+            tr(
+                "主燃区与掺混后温度",
+                "Primary-zone and diluted temperature",
+                language=language,
+            ),
+            tr("干基排放", "Dry emissions", language=language),
         ),
     )
     for values, name, color, dash in (
-        (primary_temperatures, "Primary-zone temperature", ORANGE, "solid"),
-        (diluted_temperatures, "Diluted temperature", BLUE, "dash"),
+        (
+            primary_temperatures,
+            tr("主燃区温度", "Primary-zone temperature", language=language),
+            ORANGE,
+            "solid",
+        ),
+        (
+            diluted_temperatures,
+            tr("掺混后温度", "Diluted temperature", language=language),
+            BLUE,
+            "dash",
+        ),
     ):
         figure.add_trace(
             go.Scatter(
@@ -574,7 +713,7 @@ def plotly_finite_rate(finite_rate: FiniteRateResult) -> go.Figure:
             x=residence_times,
             y=co_ppm,
             mode="lines+markers",
-            name="CO (dry)",
+            name=tr("CO（干基）", "CO (dry)", language=language),
             line={"color": TEAL, "width": 2.2},
             marker={"size": 6, "symbol": "circle-open"},
             hovertemplate=(
@@ -590,7 +729,7 @@ def plotly_finite_rate(finite_rate: FiniteRateResult) -> go.Figure:
                 x=residence_times,
                 y=nox_ppm,
                 mode="lines+markers",
-                name="NOx (dry)",
+                name=tr("NOx（干基）", "NOx (dry)", language=language),
                 line={"color": RED, "width": 2.2, "dash": "dot"},
                 marker={"size": 6, "symbol": "square-open"},
                 hovertemplate=(
@@ -602,18 +741,35 @@ def plotly_finite_rate(finite_rate: FiniteRateResult) -> go.Figure:
         )
     for column in (1, 2):
         figure.update_xaxes(
-            title_text="Residence time, tau [s]",
+            title_text=tr(
+                "停留时间 tau [s]",
+                "Residence time, tau [s]",
+                language=language,
+            ),
             type="log",
             row=1,
             col=column,
         )
-    figure.update_yaxes(title_text="Temperature [K]", row=1, col=1)
     figure.update_yaxes(
-        title_text="Dry concentration [ppm]", type="log", row=1, col=2
+        title_text=tr("温度 [K]", "Temperature [K]", language=language),
+        row=1,
+        col=1,
+    )
+    figure.update_yaxes(
+        title_text=tr(
+            "干基浓度 [ppm]", "Dry concentration [ppm]", language=language
+        ),
+        type="log",
+        row=1,
+        col=2,
     )
     return _style_plotly(
         figure,
-        f"Finite-rate combustor screening ({finite_rate.mechanism_key})",
+        tr(
+            f"有限速率燃烧室筛查（{finite_rate.mechanism_key}）",
+            f"Finite-rate combustor screening ({finite_rate.mechanism_key})",
+            language=language,
+        ),
         height=540,
     )
 
@@ -632,18 +788,39 @@ def _map_values(map_data: TurbofanMapData, metric: str) -> np.ndarray:
     return np.where(valid, values, np.nan)
 
 
-def _map_axis_label(name: str) -> str:
-    return _AXIS_LABELS.get(name, name.replace("_", " ").title())
+def _map_axis_label(name: str, *, language: str = "en") -> str:
+    chinese = {
+        "fan_pressure_ratio": "风扇压比 pi_f [-]",
+        "bypass_ratio": "涵道比 BPR [-]",
+        "overall_pressure_ratio": "总压比 OPR [-]",
+        "turbine_inlet_temperature_k": "涡轮进口温度 TET [K]",
+        "flight_mach": "飞行马赫数 M0 [-]",
+        "altitude_m": "高度 h [m]",
+    }
+    english = _AXIS_LABELS.get(name, name.replace("_", " ").title())
+    return tr(chinese.get(name, english), english, language=language)
+
+
+def _map_metric_label(metric: str, *, language: str = "en") -> str:
+    chinese = {
+        "net_thrust_kn": "净推力",
+        "specific_thrust_n_per_kg_s": "比推力（以总空气流量为基准）",
+        "tsfc_kg_per_kn_h": "推力耗油率",
+    }
+    return tr(chinese[metric], _MAP_METRICS[metric][0], language=language)
 
 
 def plotly_turbofan_map(
     map_data: TurbofanMapData,
     *,
     metric: str = "net_thrust_kn",
+    language: str = "en",
 ) -> go.Figure:
     """Render a masked turbofan field with y-row/x-column orientation."""
     values = _map_values(map_data, metric)
-    title, unit, colorscale = _MAP_METRICS[metric]
+    _, unit, colorscale = _MAP_METRICS[metric]
+    title = _map_metric_label(metric, language=language)
+    map_label = map_data.kind.replace("_", " / ").upper().replace("TIT", "TET")
     figure = go.Figure(
         go.Contour(
             x=np.asarray(map_data.x_values, dtype=float),
@@ -667,16 +844,26 @@ def plotly_turbofan_map(
             ),
         )
     )
-    figure.update_xaxes(title_text=_map_axis_label(map_data.x_name))
-    figure.update_yaxes(title_text=_map_axis_label(map_data.y_name))
+    figure.update_xaxes(
+        title_text=_map_axis_label(map_data.x_name, language=language)
+    )
+    figure.update_yaxes(
+        title_text=_map_axis_label(map_data.y_name, language=language)
+    )
     return _style_plotly(
         figure,
-        f"{title}: {map_data.kind.replace('_', ' / ').upper()} map",
+        tr(
+            f"{title}：{map_label} 性能地图",
+            f"{title}: {map_label} map",
+            language=language,
+        ),
         height=570,
     )
 
 
-def matplotlib_station_conditions(result: TurbofanResult) -> Figure:
+def matplotlib_station_conditions(
+    result: TurbofanResult, *, language: str = "en"
+) -> Figure:
     """Create a paper-style station temperature and log-pressure chart."""
     stations = _ordered_stations(result)
     positions = np.arange(len(STATION_ORDER))
@@ -697,7 +884,7 @@ def matplotlib_station_conditions(result: TurbofanResult) -> Figure:
         facecolors="white",
         edgecolors=BLUE,
         linewidths=1.1,
-        label="Temperature",
+        label=tr("温度", "Temperature", language=language),
         zorder=4,
     )
     pressure_points = pressure_axis.scatter(
@@ -708,13 +895,21 @@ def matplotlib_station_conditions(result: TurbofanResult) -> Figure:
         facecolors="white",
         edgecolors=ORANGE,
         linewidths=1.1,
-        label="Pressure",
+        label=tr("压力", "Pressure", language=language),
         zorder=4,
     )
     path_handles = []
     for path_name, path, linestyle in (
-        ("Core flow path", _CORE_STATION_PATH, "-"),
-        ("Bypass flow path", _BYPASS_STATION_PATH, "--"),
+        (
+            tr("核心流路", "Core flow path", language=language),
+            _CORE_STATION_PATH,
+            "-",
+        ),
+        (
+            tr("外涵流路", "Bypass flow path", language=language),
+            _BYPASS_STATION_PATH,
+            "--",
+        ),
     ):
         path_positions = [station_positions[label] for label in path]
         path_stations = [by_label[label] for label in path]
@@ -737,30 +932,50 @@ def matplotlib_station_conditions(result: TurbofanResult) -> Figure:
 
     pressure_axis.set_yscale("log")
     temperature_axis.set_xticks(positions, STATION_ORDER)
-    temperature_axis.set_xlabel("Standard flow station")
-    temperature_axis.set_ylabel("Station temperature, T or Tt [K]", color=BLUE)
-    pressure_axis.set_ylabel("Station pressure, p or Pt [kPa]", color=ORANGE)
+    temperature_axis.set_xlabel(
+        tr("标准流动截面", "Standard flow station", language=language)
+    )
+    temperature_axis.set_ylabel(
+        tr(
+            "截面温度 T 或 Tt [K]",
+            "Station temperature, T or Tt [K]",
+            language=language,
+        ),
+        color=BLUE,
+    )
+    pressure_axis.set_ylabel(
+        tr(
+            "截面压力 p 或 Pt [kPa]",
+            "Station pressure, p or Pt [kPa]",
+            language=language,
+        ),
+        color=ORANGE,
+    )
     temperature_axis.tick_params(axis="y", colors=BLUE)
     pressure_axis.tick_params(axis="y", colors=ORANGE)
     pressure_axis.grid(False)
-    temperature_axis.set_title("Turbofan station conditions")
+    temperature_axis.set_title(
+        tr("涡扇截面参数", "Turbofan station conditions", language=language)
+    )
     handles = [temperature_points, pressure_points, *path_handles]
     temperature_axis.legend(
         handles,
         [handle.get_label() for handle in handles],
         loc="best",
     )
-    return figure
+    return apply_paper_fonts(figure)
 
 
-def matplotlib_thrust_breakdown(result: TurbofanResult) -> Figure:
+def matplotlib_thrust_breakdown(
+    result: TurbofanResult, *, language: str = "en"
+) -> Figure:
     """Create a signed component chart that closes to net thrust."""
     _require_fields(result, "core_nozzle", "bypass_nozzle", "thrust")
     labels = (
-        "Core\nmomentum",
-        "Bypass\nmomentum",
-        "Pressure\nthrust",
-        "Ram\ndrag",
+        tr("核心流\n动量推力", "Core\nmomentum", language=language),
+        tr("外涵流\n动量推力", "Bypass\nmomentum", language=language),
+        tr("压力\n推力", "Pressure\nthrust", language=language),
+        tr("冲压\n阻力", "Ram\ndrag", language=language),
     )
     values = (
         np.asarray(
@@ -785,17 +1000,27 @@ def matplotlib_thrust_breakdown(result: TurbofanResult) -> Figure:
         color=RED,
         linewidth=1.4,
         linestyle="--",
-        label=f"Net thrust = {net_thrust:.2f} kN",
+        label=tr(
+            f"净推力 = {net_thrust:.2f} kN",
+            f"Net thrust = {net_thrust:.2f} kN",
+            language=language,
+        ),
     )
     axis.axhline(0.0, color=INK, linewidth=0.8)
     axis.bar_label(bars, fmt="%.2f", padding=3, fontsize=8)
-    axis.set_ylabel("Thrust contribution [kN]")
-    axis.set_title("Net-thrust accounting")
+    axis.set_ylabel(
+        tr("推力分量 [kN]", "Thrust contribution [kN]", language=language)
+    )
+    axis.set_title(
+        tr("净推力分解", "Net-thrust accounting", language=language)
+    )
     axis.legend(loc="best")
-    return figure
+    return apply_paper_fonts(figure)
 
 
-def matplotlib_spool_balance(result: TurbofanResult) -> Figure:
+def matplotlib_spool_balance(
+    result: TurbofanResult, *, language: str = "en"
+) -> Figure:
     """Create grouped high/low-spool power-balance bars."""
     _require_fields(result, "high_spool", "low_spool")
     balances = (result.high_spool, result.low_spool)
@@ -813,26 +1038,48 @@ def matplotlib_spool_balance(result: TurbofanResult) -> Figure:
         gas,
         width,
         color=ORANGE,
-        label="Turbine gas power",
+        label=tr("涡轮燃气功率", "Turbine gas power", language=language),
     )
     axis.bar(
-        positions, delivered, width, color=BLUE, label="Delivered shaft power"
+        positions,
+        delivered,
+        width,
+        color=BLUE,
+        label=tr("传递轴功率", "Delivered shaft power", language=language),
     )
     axis.bar(
         positions + width,
         loss,
         width,
         color=NEUTRAL,
-        label="Mechanical loss",
+        label=tr("机械损失", "Mechanical loss", language=language),
     )
-    axis.set_xticks(positions, ("High spool: HPT-HPC", "Low spool: LPT-fan"))
-    axis.set_ylabel("Shaft power [MW]")
-    axis.set_title("Two-spool power balance")
+    axis.set_xticks(
+        positions,
+        (
+            tr(
+                "高压轴：高压涡轮–高压压气机",
+                "High spool: HPT-HPC",
+                language=language,
+            ),
+            tr(
+                "低压轴：低压涡轮–风扇",
+                "Low spool: LPT-fan",
+                language=language,
+            ),
+        ),
+    )
+    axis.set_ylabel(tr("轴功率 [MW]", "Shaft power [MW]", language=language))
+    axis.set_title(
+        tr("双轴功率平衡", "Two-spool power balance", language=language)
+    )
     axis.legend(loc="best")
-    return figure
+    return apply_paper_fonts(figure)
 
 
-def matplotlib_equilibrium_species(combustion: CombustionResult) -> Figure:
+def matplotlib_equilibrium_species(
+    combustion: CombustionResult, *, language: str = "en"
+) -> Figure:
     """Create paired linear-major and logarithmic-trace species panels."""
     major, trace = _split_species(combustion)
     figure, axes = _paper_subplots(1, 2, figsize=(9.0, 3.9))
@@ -848,27 +1095,38 @@ def matplotlib_equilibrium_species(combustion: CombustionResult) -> Figure:
         color=ORANGE,
         edgecolor="white",
     )
-    axes[0].set_title("Major species")
-    axes[1].set_title("Trace species")
-    axes[0].set_ylabel(r"Mole fraction, $X$ [-]")
-    axes[1].set_ylabel(r"Mole fraction, $X$ [-]")
+    axes[0].set_title(tr("主要组分", "Major species", language=language))
+    axes[1].set_title(tr("微量组分", "Trace species", language=language))
+    axes[0].set_ylabel(
+        tr("摩尔分数 $X$ [-]", "Mole fraction, $X$ [-]", language=language)
+    )
+    axes[1].set_ylabel(
+        tr("摩尔分数 $X$ [-]", "Mole fraction, $X$ [-]", language=language)
+    )
     axes[1].set_yscale("log")
     for axis in axes:
         axis.tick_params(axis="x", labelrotation=35)
     figure.suptitle(
-        f"Equilibrium product species ({combustion.mechanism_key})"
+        tr(
+            f"平衡燃烧产物组分（{combustion.mechanism_key}）",
+            f"Equilibrium product species ({combustion.mechanism_key})",
+            language=language,
+        )
     )
-    return figure
+    return apply_paper_fonts(figure)
 
 
 def matplotlib_turbofan_map(
     map_data: TurbofanMapData,
     *,
     metric: str = "net_thrust_kn",
+    language: str = "en",
 ) -> Figure:
     """Create a publication-ready masked turbofan parametric map."""
     values = np.ma.masked_invalid(_map_values(map_data, metric))
-    title, unit, colorscale = _MAP_METRICS[metric]
+    _, unit, colorscale = _MAP_METRICS[metric]
+    title = _map_metric_label(metric, language=language)
+    map_label = map_data.kind.replace("_", " / ").upper().replace("TIT", "TET")
     color_map = PAPER_SCALES[colorscale]
     figure, axis = _paper_subplots(figsize=(6.8, 4.6))
     mesh = axis.pcolormesh(
@@ -880,10 +1138,16 @@ def matplotlib_turbofan_map(
         rasterized=True,
     )
     figure.colorbar(mesh, ax=axis, label=unit, pad=0.02)
-    axis.set_xlabel(_map_axis_label(map_data.x_name))
-    axis.set_ylabel(_map_axis_label(map_data.y_name))
-    axis.set_title(f"{title}: {map_data.kind.replace('_', ' / ').upper()} map")
-    return figure
+    axis.set_xlabel(_map_axis_label(map_data.x_name, language=language))
+    axis.set_ylabel(_map_axis_label(map_data.y_name, language=language))
+    axis.set_title(
+        tr(
+            f"{title}：{map_label} 性能地图",
+            f"{title}: {map_label} map",
+            language=language,
+        )
+    )
+    return apply_paper_fonts(figure)
 
 
 __all__ = [

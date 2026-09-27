@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 from matplotlib.figure import Figure
 from plotly.subplots import make_subplots
 
+from .i18n import tr
 from .plot_style import (
     BLUE,
     BLUE_SCALE,
@@ -21,6 +22,7 @@ from .plot_style import (
     PAPER_SCALES,
     PLOTLY_FONT,
     TEAL_SCALE,
+    apply_paper_fonts,
 )
 
 
@@ -34,7 +36,12 @@ class _CycleLike(Protocol):
 
 
 def _ts_trace(
-    result: _CycleLike, *, name: str, color: str, dash: str
+    result: _CycleLike,
+    *,
+    name: str,
+    color: str,
+    dash: str,
+    language: str = "en",
 ) -> go.Scatter:
     labels = ("1", "2", "3", "4", "1")
     states = [result.state(label) for label in labels]
@@ -59,15 +66,22 @@ def _ts_trace(
         },
         textposition="top center",
         hovertemplate=(
-            "State %{customdata}<br>"
-            "s - s1 = %{x:.4f} kJ/(kg·K)<br>"
+            tr(
+                "状态点 %{customdata}<br>",
+                "State %{customdata}<br>",
+                language=language,
+            )
+            + "s - s1 = %{x:.4f} kJ/(kg·K)<br>"
             "T = %{y:.1f} K<extra>%{fullData.name}</extra>"
         ),
     )
 
 
 def plotly_sweep(
-    sweep, *, selected_pressure_ratio: float | None = None
+    sweep,
+    *,
+    selected_pressure_ratio: float | None = None,
+    language: str = "en",
 ) -> go.Figure:
     """Plot actual/ideal efficiency and net work from a solved 1-D sweep."""
 
@@ -91,13 +105,44 @@ def plotly_sweep(
         cols=1,
         shared_xaxes=True,
         vertical_spacing=0.12,
-        subplot_titles=("Thermal efficiency", "Net specific work"),
+        subplot_titles=(
+            tr("热效率", "Thermal efficiency", language=language),
+            tr("比净功", "Net specific work", language=language),
+        ),
     )
     series = (
-        (efficiency, "Actual", BLUE, "solid", 1, True),
-        (ideal_efficiency, "Ideal", ORANGE, "dash", 1, True),
-        (net_work, "Actual", BLUE, "solid", 2, False),
-        (ideal_net_work, "Ideal", ORANGE, "dash", 2, False),
+        (
+            efficiency,
+            tr("实际", "Actual", language=language),
+            BLUE,
+            "solid",
+            1,
+            True,
+        ),
+        (
+            ideal_efficiency,
+            tr("理想", "Ideal", language=language),
+            ORANGE,
+            "dash",
+            1,
+            True,
+        ),
+        (
+            net_work,
+            tr("实际", "Actual", language=language),
+            BLUE,
+            "solid",
+            2,
+            False,
+        ),
+        (
+            ideal_net_work,
+            tr("理想", "Ideal", language=language),
+            ORANGE,
+            "dash",
+            2,
+            False,
+        ),
     )
     for values, name, color, dash, row, showlegend in series:
         figure.add_trace(
@@ -107,7 +152,9 @@ def plotly_sweep(
                 name=name,
                 legendgroup=name,
                 showlegend=showlegend,
-                mode="lines+markers" if name == "Actual" else "lines",
+                mode="lines+markers"
+                if name == tr("实际", "Actual", language=language)
+                else "lines",
                 line={"color": color, "width": 2.2, "dash": dash},
                 marker={
                     "size": 5,
@@ -115,8 +162,12 @@ def plotly_sweep(
                     "color": color,
                 },
                 hovertemplate=(
-                    "rp = %{x:.2f}<br>value = %{y:.3f}"
-                    "<extra>%{fullData.name}</extra>"
+                    tr(
+                        "压比 = %{x:.2f}<br>数值 = %{y:.3f}",
+                        "rp = %{x:.2f}<br>value = %{y:.3f}",
+                        language=language,
+                    )
+                    + "<extra>%{fullData.name}</extra>"
                 ),
             ),
             row=row,
@@ -126,24 +177,42 @@ def plotly_sweep(
         figure.add_vline(
             x=float(selected_pressure_ratio),
             line={"color": NEUTRAL, "width": 1.2, "dash": "dot"},
-            annotation_text="Selected",
+            annotation_text=tr("当前工况", "Selected", language=language),
             annotation_position="top right",
         )
     figure.update_yaxes(
-        title_text="Thermal efficiency, \u03b7th [%]", row=1, col=1
+        title_text=tr(
+            "热效率 ηth [%]", "Thermal efficiency, ηth [%]", language=language
+        ),
+        row=1,
+        col=1,
     )
     figure.update_yaxes(
-        title_text="Net specific work, wnet [kJ/kg]", row=2, col=1
+        title_text=tr(
+            "比净功 wnet [kJ/kg]",
+            "Net specific work, wnet [kJ/kg]",
+            language=language,
+        ),
+        row=2,
+        col=1,
     )
     figure.update_xaxes(
-        title_text="Compressor pressure ratio, rp [-]",
+        title_text=tr(
+            "压气机压比 rp [-]",
+            "Compressor pressure ratio, rp [-]",
+            language=language,
+        ),
         range=[2.0, 60.0],
         row=2,
         col=1,
     )
     figure.update_layout(
         title={
-            "text": "Pressure-ratio performance sweep",
+            "text": tr(
+                "压比性能扫描",
+                "Pressure-ratio performance sweep",
+                language=language,
+            ),
             "x": 0.02,
             "xanchor": "left",
         },
@@ -202,6 +271,7 @@ def _map_marker(
     symbol: str,
     color: str,
     showlegend: bool,
+    language: str = "en",
 ) -> go.Scatter:
     return go.Scatter(
         x=[point[0]],
@@ -217,7 +287,13 @@ def _map_marker(
             "line": {"color": "white", "width": 1.2},
         },
         hovertemplate=(
-            "rp = %{x:.2f}<br>TIT = %{y:.1f} K<extra>%{fullData.name}</extra>"
+            tr(
+                "压比 = %{x:.2f}<br>涡轮进口温度 = %{y:.1f} K"
+                "<extra>%{fullData.name}</extra>",
+                "rp = %{x:.2f}<br>TET = %{y:.1f} K"
+                "<extra>%{fullData.name}</extra>",
+                language=language,
+            )
         ),
     )
 
@@ -226,6 +302,7 @@ def plotly_heatmaps(
     performance_map,
     *,
     selected_point: tuple[float, float] | None = None,
+    language: str = "en",
 ) -> go.Figure:
     """Plot masked efficiency and net-work maps from a solved 2-D grid."""
 
@@ -253,7 +330,10 @@ def plotly_heatmaps(
         rows=1,
         cols=2,
         horizontal_spacing=0.14,
-        subplot_titles=("Thermal efficiency", "Net specific work"),
+        subplot_titles=(
+            tr("热效率", "Thermal efficiency", language=language),
+            tr("比净功", "Net specific work", language=language),
+        ),
     )
     contour_style = {
         "showlines": True,
@@ -265,13 +345,17 @@ def plotly_heatmaps(
             x=pressure_ratios,
             y=temperatures,
             z=efficiency,
-            name="Efficiency",
+            name=tr("效率", "Efficiency", language=language),
             colorscale=BLUE_SCALE,
             contours=contour_style,
             colorbar={"title": {"text": "%"}, "x": 0.43, "len": 0.82},
             hovertemplate=(
-                "rp = %{x:.2f}<br>TIT = %{y:.1f} K"
-                "<br>eta = %{z:.2f}%<extra></extra>"
+                tr(
+                    "压比 = %{x:.2f}<br>涡轮进口温度 = %{y:.1f} K",
+                    "rp = %{x:.2f}<br>TET = %{y:.1f} K",
+                    language=language,
+                )
+                + "<br>eta = %{z:.2f}%<extra></extra>"
             ),
         ),
         row=1,
@@ -282,13 +366,17 @@ def plotly_heatmaps(
             x=pressure_ratios,
             y=temperatures,
             z=net_work,
-            name="Net work",
+            name=tr("净功", "Net work", language=language),
             colorscale=TEAL_SCALE,
             contours=contour_style,
             colorbar={"title": {"text": "kJ/kg"}, "x": 1.0, "len": 0.82},
             hovertemplate=(
-                "rp = %{x:.2f}<br>TIT = %{y:.1f} K"
-                "<br>wnet = %{z:.2f} kJ/kg<extra></extra>"
+                tr(
+                    "压比 = %{x:.2f}<br>涡轮进口温度 = %{y:.1f} K",
+                    "rp = %{x:.2f}<br>TET = %{y:.1f} K",
+                    language=language,
+                )
+                + "<br>wnet = %{z:.2f} kJ/kg<extra></extra>"
             ),
         ),
         row=1,
@@ -299,10 +387,11 @@ def plotly_heatmaps(
         figure.add_trace(
             _map_marker(
                 selected_point,
-                name="Selected",
+                name=tr("当前工况", "Selected", language=language),
                 symbol="star",
                 color=INK,
                 showlegend=True,
+                language=language,
             ),
             row=1,
             col=1,
@@ -310,10 +399,11 @@ def plotly_heatmaps(
         figure.add_trace(
             _map_marker(
                 selected_point,
-                name="Selected",
+                name=tr("当前工况", "Selected", language=language),
                 symbol="star",
                 color=INK,
                 showlegend=False,
+                language=language,
             ),
             row=1,
             col=2,
@@ -326,10 +416,11 @@ def plotly_heatmaps(
     figure.add_trace(
         _map_marker(
             efficiency_optimum,
-            name="Optimum",
+            name=tr("最优点", "Optimum", language=language),
             symbol="x",
             color=ORANGE,
             showlegend=True,
+            language=language,
         ),
         row=1,
         col=1,
@@ -337,10 +428,11 @@ def plotly_heatmaps(
     figure.add_trace(
         _map_marker(
             work_optimum,
-            name="Optimum",
+            name=tr("最优点", "Optimum", language=language),
             symbol="x",
             color=ORANGE,
             showlegend=False,
+            language=language,
         ),
         row=1,
         col=2,
@@ -348,7 +440,11 @@ def plotly_heatmaps(
 
     for column in (1, 2):
         figure.update_xaxes(
-            title_text="Compressor pressure ratio, rp [-]",
+            title_text=tr(
+                "压气机压比 rp [-]",
+                "Compressor pressure ratio, rp [-]",
+                language=language,
+            ),
             range=[2.0, 60.0],
             showline=True,
             linecolor=INK,
@@ -358,7 +454,11 @@ def plotly_heatmaps(
             col=column,
         )
         figure.update_yaxes(
-            title_text="Turbine inlet temperature, TIT [K]",
+            title_text=tr(
+                "涡轮进口温度 TET [K]",
+                "Turbine entry temperature, TET [K]",
+                language=language,
+            ),
             range=[1_000.0, 1_800.0],
             showline=True,
             linecolor=INK,
@@ -369,7 +469,11 @@ def plotly_heatmaps(
         )
     figure.update_layout(
         title={
-            "text": "Pressure-ratio and turbine-temperature performance maps",
+            "text": tr(
+                "压比与涡轮进口温度性能地图",
+                "Pressure-ratio and turbine-temperature performance maps",
+                language=language,
+            ),
             "x": 0.02,
             "xanchor": "left",
         },
@@ -400,7 +504,7 @@ def _positive_energy(value: float, name: str) -> float:
     return converted
 
 
-def plotly_energy_sankeys(result) -> go.Figure:
+def plotly_energy_sankeys(result, *, language: str = "en") -> go.Figure:
     """Return cycle and shaft Sankey panels from one solved cycle result."""
 
     heat_input = _positive_energy(result.heat_input_j_per_kg, "heat input")
@@ -438,7 +542,7 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "color": ["rgba(0,113,227,0.35)", "rgba(134,134,139,0.30)"],
             "hovertemplate": "%{value:.2f} kJ/kg<extra></extra>",
         },
-        name="Cycle balance",
+        name=tr("循环能量平衡", "Cycle balance", language=language),
     )
     shaft = go.Sankey(
         domain={"x": [0.54, 1.0], "y": [0.0, 1.0]},
@@ -463,18 +567,24 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "color": ["rgba(134,134,139,0.30)", "rgba(0,113,227,0.35)"],
             "hovertemplate": "%{value:.2f} kJ/kg<extra></extra>",
         },
-        name="Shaft balance",
+        name=tr("轴功平衡", "Shaft balance", language=language),
     )
     figure = go.Figure(data=[cycle, shaft])
     figure.update_layout(
         title={
-            "text": "Specific-energy conservation",
+            "text": tr(
+                "比能量守恒", "Specific-energy conservation", language=language
+            ),
             "x": 0.02,
             "xanchor": "left",
         },
         annotations=[
             {
-                "text": "Cycle balance: qin = wnet + qout",
+                "text": tr(
+                    "循环能量平衡：qin = wnet + qout",
+                    "Cycle balance: qin = wnet + qout",
+                    language=language,
+                ),
                 "x": 0.23,
                 "y": 1.06,
                 "xref": "paper",
@@ -483,7 +593,11 @@ def plotly_energy_sankeys(result) -> go.Figure:
                 "font": {"size": 14, "color": INK},
             },
             {
-                "text": "Shaft balance: wt = wc + wnet",
+                "text": tr(
+                    "轴功平衡：wt = wc + wnet",
+                    "Shaft balance: wt = wc + wnet",
+                    language=language,
+                ),
                 "x": 0.77,
                 "y": 1.06,
                 "xref": "paper",
@@ -524,7 +638,12 @@ def _is_path_frame(value) -> bool:
 
 
 def _plotly_path_traces(
-    frame, *, name: str, color: str, dash: str
+    frame,
+    *,
+    name: str,
+    color: str,
+    dash: str,
+    language: str = "en",
 ) -> list[go.Scatter]:
     entropy = np.asarray(frame["entropy_kj_per_kg_k"], dtype=float)
     entropy_origin = float(entropy[0])
@@ -550,8 +669,12 @@ def _plotly_path_traces(
                 showlegend=index == 0,
                 line={"color": color, "width": 2.4, "dash": dash},
                 hovertemplate=(
-                    "Process %{customdata[1]}<br>"
-                    "s - s1 = %{x:.4f} kJ/(kg K)<br>"
+                    tr(
+                        "过程 %{customdata[1]}<br>",
+                        "Process %{customdata[1]}<br>",
+                        language=language,
+                    )
+                    + "s - s1 = %{x:.4f} kJ/(kg K)<br>"
                     "T = %{y:.1f} K<br>P = %{customdata[0]:.2f} kPa"
                     "<extra>%{fullData.name}</extra>"
                 ),
@@ -568,19 +691,25 @@ def _plotly_path_traces(
             text=list(states["state_label"]),
             customdata=np.asarray(states["pressure_kpa"], dtype=float),
             mode="markers+text",
-            name=f"{name} states",
+            name=tr(f"{name}状态点", f"{name} states", language=language),
             legendgroup=name,
             showlegend=False,
             marker={
                 "size": 7,
                 "color": "white",
-                "symbol": "circle" if name == "Actual" else "square",
+                "symbol": "circle"
+                if name == tr("实际", "Actual", language=language)
+                else "square",
                 "line": {"color": color, "width": 1.8},
             },
             textposition="top center",
             hovertemplate=(
-                "State %{text}<br>s - s1 = %{x:.4f} kJ/(kg K)<br>"
-                "T = %{y:.1f} K<br>P = %{customdata:.2f} kPa"
+                tr(
+                    "状态点 %{text}<br>s - s1 = %{x:.4f} kJ/(kg K)<br>",
+                    "State %{text}<br>s - s1 = %{x:.4f} kJ/(kg K)<br>",
+                    language=language,
+                )
+                + "T = %{y:.1f} K<br>P = %{customdata:.2f} kPa"
                 "<extra>%{fullData.name}</extra>"
             ),
         )
@@ -588,32 +717,60 @@ def _plotly_path_traces(
     return traces
 
 
-def plotly_ts_diagram(actual, ideal) -> go.Figure:
+def plotly_ts_diagram(actual, ideal, *, language: str = "en") -> go.Figure:
     """Return an endpoint-consistent actual/ideal T-s overlay."""
 
     if _is_path_frame(actual) and _is_path_frame(ideal):
         traces = [
             *_plotly_path_traces(
-                actual, name="Actual", color=BLUE, dash="solid"
+                actual,
+                name=tr("实际", "Actual", language=language),
+                color=BLUE,
+                dash="solid",
+                language=language,
             ),
             *_plotly_path_traces(
-                ideal, name="Ideal", color=ORANGE, dash="dash"
+                ideal,
+                name=tr("理想", "Ideal", language=language),
+                color=ORANGE,
+                dash="dash",
+                language=language,
             ),
         ]
     else:
         traces = [
-            _ts_trace(actual, name="Actual", color=BLUE, dash="solid"),
-            _ts_trace(ideal, name="Ideal", color=ORANGE, dash="dash"),
+            _ts_trace(
+                actual,
+                name=tr("实际", "Actual", language=language),
+                color=BLUE,
+                dash="solid",
+                language=language,
+            ),
+            _ts_trace(
+                ideal,
+                name=tr("理想", "Ideal", language=language),
+                color=ORANGE,
+                dash="dash",
+                language=language,
+            ),
         ]
     figure = go.Figure(data=traces)
     figure.update_layout(
         title={
-            "text": "Brayton-cycle T-s diagram",
+            "text": tr(
+                "Brayton 循环 T–s 图",
+                "Brayton-cycle T-s diagram",
+                language=language,
+            ),
             "x": 0.02,
             "xanchor": "left",
         },
-        xaxis_title="Relative entropy, s - s1 [kJ/(kg K)]",
-        yaxis_title="Temperature, T [K]",
+        xaxis_title=tr(
+            "相对熵 s - s1 [kJ/(kg K)]",
+            "Relative entropy, s - s1 [kJ/(kg K)]",
+            language=language,
+        ),
+        yaxis_title=tr("温度 T [K]", "Temperature, T [K]", language=language),
         template="plotly_white",
         paper_bgcolor="white",
         plot_bgcolor="white",
@@ -643,7 +800,13 @@ def _paper_subplots(*args, **kwargs):
 
 
 def _plot_matplotlib_ts(
-    axis, data, *, name: str, color: str, linestyle: str
+    axis,
+    data,
+    *,
+    name: str,
+    color: str,
+    linestyle: str,
+    language: str = "en",
 ) -> None:
     if _is_path_frame(data):
         origin = float(data.iloc[0]["entropy_kj_per_kg_k"])
@@ -671,13 +834,15 @@ def _plot_matplotlib_ts(
             x_values,
             y_values,
             s=26,
-            marker="o" if name == "Actual" else "s",
+            marker="o"
+            if name == tr("实际", "Actual", language=language)
+            else "s",
             facecolor="white",
             edgecolor=color,
             linewidth=1.1,
             zorder=4,
         )
-        if name == "Actual":
+        if name == tr("实际", "Actual", language=language):
             for x_value, y_value, label in zip(
                 x_values, y_values, states["state_label"], strict=True
             ):
@@ -704,29 +869,55 @@ def _plot_matplotlib_ts(
         color=color,
         linestyle=linestyle,
         linewidth=1.7,
-        marker="o" if name == "Actual" else "s",
+        marker="o" if name == tr("实际", "Actual", language=language) else "s",
         markersize=4.2,
         markerfacecolor="white",
         label=name,
     )
 
 
-def matplotlib_ts_diagram(actual, ideal) -> Figure:
+def matplotlib_ts_diagram(actual, ideal, *, language: str = "en") -> Figure:
     """Create a publication-style actual/ideal T-s figure."""
 
     figure, axis = _paper_subplots(figsize=(6.4, 4.2))
-    _plot_matplotlib_ts(axis, actual, name="Actual", color=BLUE, linestyle="-")
     _plot_matplotlib_ts(
-        axis, ideal, name="Ideal", color=ORANGE, linestyle="--"
+        axis,
+        actual,
+        name=tr("实际", "Actual", language=language),
+        color=BLUE,
+        linestyle="-",
+        language=language,
     )
-    axis.set_title("Variable-property Brayton cycle")
-    axis.set_xlabel(r"Relative entropy, $s-s_1$ [kJ kg$^{-1}$ K$^{-1}$]")
-    axis.set_ylabel(r"Temperature, $T$ [K]")
+    _plot_matplotlib_ts(
+        axis,
+        ideal,
+        name=tr("理想", "Ideal", language=language),
+        color=ORANGE,
+        linestyle="--",
+        language=language,
+    )
+    axis.set_title(
+        tr(
+            "变物性 Brayton 循环",
+            "Variable-property Brayton cycle",
+            language=language,
+        )
+    )
+    axis.set_xlabel(
+        tr(
+            "相对熵 $s-s_1$ [kJ kg$^{-1}$ K$^{-1}$]",
+            "Relative entropy, $s-s_1$ [kJ kg$^{-1}$ K$^{-1}$]",
+            language=language,
+        )
+    )
+    axis.set_ylabel(
+        tr("温度 $T$ [K]", "Temperature, $T$ [K]", language=language)
+    )
     axis.legend(loc="best")
-    return figure
+    return apply_paper_fonts(figure)
 
 
-def matplotlib_sweep(sweep) -> Figure:
+def matplotlib_sweep(sweep, *, language: str = "en") -> Figure:
     """Create stacked publication plots for the pressure-ratio sweep."""
 
     pressure_ratios = np.asarray(sweep.pressure_ratios, dtype=float)
@@ -752,7 +943,11 @@ def matplotlib_sweep(sweep) -> Figure:
         gridspec_kw={"hspace": 0.08},
     )
     axes[0].plot(
-        pressure_ratios, efficiency, color=BLUE, linewidth=1.7, label="Actual"
+        pressure_ratios,
+        efficiency,
+        color=BLUE,
+        linewidth=1.7,
+        label=tr("实际", "Actual", language=language),
     )
     axes[0].plot(
         pressure_ratios,
@@ -760,13 +955,23 @@ def matplotlib_sweep(sweep) -> Figure:
         color=ORANGE,
         linewidth=1.5,
         linestyle="--",
-        label="Ideal",
+        label=tr("理想", "Ideal", language=language),
     )
-    axes[0].set_ylabel(r"Thermal efficiency, $\eta_{th}$ [%]")
+    axes[0].set_ylabel(
+        tr(
+            "热效率 $\\eta_{th}$ [%]",
+            "Thermal efficiency, $\\eta_{th}$ [%]",
+            language=language,
+        )
+    )
     axes[0].legend(loc="best")
 
     axes[1].plot(
-        pressure_ratios, work, color=BLUE, linewidth=1.7, label="Actual"
+        pressure_ratios,
+        work,
+        color=BLUE,
+        linewidth=1.7,
+        label=tr("实际", "Actual", language=language),
     )
     axes[1].plot(
         pressure_ratios,
@@ -774,7 +979,7 @@ def matplotlib_sweep(sweep) -> Figure:
         color=ORANGE,
         linewidth=1.5,
         linestyle="--",
-        label="Ideal",
+        label=tr("理想", "Ideal", language=language),
     )
     if np.isfinite(work).any():
         optimum = int(np.nanargmax(work))
@@ -786,14 +991,35 @@ def matplotlib_sweep(sweep) -> Figure:
             s=40,
             linewidth=1.4,
             zorder=4,
-            label="Maximum actual work",
+            label=tr(
+                "实际比净功最大值", "Maximum actual work", language=language
+            ),
         )
-    axes[1].set_ylabel(r"Net specific work [kJ kg$^{-1}$]")
-    axes[1].set_xlabel(r"Compressor pressure ratio, $\pi_c$ [-]")
+    axes[1].set_ylabel(
+        tr(
+            "比净功 [kJ kg$^{-1}$]",
+            "Net specific work [kJ kg$^{-1}$]",
+            language=language,
+        )
+    )
+    axes[1].set_xlabel(
+        tr(
+            "压气机压比 $\\pi_c$ [-]",
+            "Compressor pressure ratio, $\\pi_c$ [-]",
+            language=language,
+        )
+    )
     axes[1].set_xlim(2.0, 60.0)
     axes[1].legend(loc="best")
-    figure.suptitle("Pressure-ratio performance sweep", fontsize=11)
-    return figure
+    figure.suptitle(
+        tr(
+            "压比性能扫描",
+            "Pressure-ratio performance sweep",
+            language=language,
+        ),
+        fontsize=11,
+    )
+    return apply_paper_fonts(figure)
 
 
 def _masked_map(values, valid_mask, *, scale: float = 1.0):
@@ -802,7 +1028,7 @@ def _masked_map(values, valid_mask, *, scale: float = 1.0):
     )
 
 
-def matplotlib_heatmaps(performance_map) -> Figure:
+def matplotlib_heatmaps(performance_map, *, language: str = "en") -> Figure:
     """Create side-by-side publication performance maps."""
 
     pressure_ratios = np.asarray(performance_map.pressure_ratios, dtype=float)
@@ -820,12 +1046,18 @@ def matplotlib_heatmaps(performance_map) -> Figure:
     )
     figure, axes = _paper_subplots(1, 2, figsize=(10.2, 4.25), sharey=True)
     panels = (
-        (axes[0], efficiency, PAPER_SCALES["blue"], "Thermal efficiency", "%"),
+        (
+            axes[0],
+            efficiency,
+            PAPER_SCALES["blue"],
+            tr("热效率", "Thermal efficiency", language=language),
+            "%",
+        ),
         (
             axes[1],
             work,
             PAPER_SCALES["teal"],
-            "Net specific work",
+            tr("比净功", "Net specific work", language=language),
             r"kJ kg$^{-1}$",
         ),
     )
@@ -852,17 +1084,34 @@ def matplotlib_heatmaps(performance_map) -> Figure:
                 zorder=4,
             )
         axis.set_title(title)
-        axis.set_xlabel(r"Pressure ratio, $\pi_c$ [-]")
+        axis.set_xlabel(
+            tr(
+                "压比 $\\pi_c$ [-]",
+                "Pressure ratio, $\\pi_c$ [-]",
+                language=language,
+            )
+        )
         axis.set_xlim(2.0, 60.0)
         axis.set_ylim(1000.0, 1800.0)
-    axes[0].set_ylabel(r"Turbine inlet temperature, $T_3$ [K]")
-    figure.suptitle(
-        "Variable-property Brayton-cycle performance maps", fontsize=11
+    axes[0].set_ylabel(
+        tr(
+            "涡轮进口温度 $T_3$ [K]",
+            "Turbine entry temperature, $T_3$ [K]",
+            language=language,
+        )
     )
-    return figure
+    figure.suptitle(
+        tr(
+            "变物性 Brayton 循环性能地图",
+            "Variable-property Brayton-cycle performance maps",
+            language=language,
+        ),
+        fontsize=11,
+    )
+    return apply_paper_fonts(figure)
 
 
-def matplotlib_energy_balance(result) -> Figure:
+def matplotlib_energy_balance(result, *, language: str = "en") -> Figure:
     """Create a publication-ready paired conservation balance."""
 
     heat_input = _positive_energy(result.heat_input_j_per_kg, "heat input")
@@ -897,39 +1146,70 @@ def matplotlib_energy_balance(result) -> Figure:
         height=0.46,
         color=[GRID, ORANGE],
         edgecolor="white",
-        label="Rejected heat / compressor work",
+        label=tr(
+            "放热 / 压气机耗功",
+            "Rejected heat / compressor work",
+            language=language,
+        ),
     )
     axis.set_yticks(
         positions,
         labels=(
-            r"Cycle: $q_{in}=w_{net}+q_{out}$",
-            r"Shaft: $w_t=w_c+w_{net}$",
+            tr(
+                "循环：$q_{in}=w_{net}+q_{out}$",
+                "Cycle: $q_{in}=w_{net}+q_{out}$",
+                language=language,
+            ),
+            tr(
+                "轴功：$w_t=w_c+w_{net}$",
+                "Shaft: $w_t=w_c+w_{net}$",
+                language=language,
+            ),
         ),
     )
     for position, total in zip(positions, totals, strict=True):
         axis.text(total, position, f"  {total:.1f}", va="center", color=INK)
-    axis.set_xlabel(r"Specific energy [kJ kg$^{-1}$]")
-    axis.set_title("Specific-energy conservation")
+    axis.set_xlabel(
+        tr(
+            "比能量 [kJ kg$^{-1}$]",
+            "Specific energy [kJ kg$^{-1}$]",
+            language=language,
+        )
+    )
+    axis.set_title(
+        tr("比能量守恒", "Specific-energy conservation", language=language)
+    )
     axis.set_xlim(0.0, float(np.max(totals)) * 1.14)
     axis.legend(loc="lower right")
-    return figure
+    return apply_paper_fonts(figure)
 
 
 _plotly_ts_diagram_base = plotly_ts_diagram
 
 
-def plotly_ts_diagram(actual, ideal) -> go.Figure:
+def plotly_ts_diagram(actual, ideal, *, language: str = "en") -> go.Figure:
     """Apply the shared scientific unit convention to the T-s chart."""
 
-    figure = _plotly_ts_diagram_base(actual, ideal)
+    figure = _plotly_ts_diagram_base(actual, ideal, language=language)
     figure.update_xaxes(
-        title_text="Relative entropy, s - s1 [kJ/(kg" + chr(183) + "K)]"
+        title_text=tr(
+            "相对熵 s - s1 [kJ/(kg",
+            "Relative entropy, s - s1 [kJ/(kg",
+            language=language,
+        )
+        + chr(183)
+        + "K)]"
     )
     return figure
 
 
 def _plotly_path_traces(
-    frame, *, name: str, color: str, dash: str
+    frame,
+    *,
+    name: str,
+    color: str,
+    dash: str,
+    language: str = "en",
 ) -> list[go.Scatter]:
     """Represent one complete precomputed cycle as one interactive trace."""
 
@@ -951,13 +1231,19 @@ def _plotly_path_traces(
             marker={
                 "size": [7 if str(label) else 0 for label in labels],
                 "color": "white",
-                "symbol": "circle" if name == "Actual" else "square",
+                "symbol": "circle"
+                if name == tr("实际", "Actual", language=language)
+                else "square",
                 "line": {"color": color, "width": 1.8},
             },
             textposition="top center",
             hovertemplate=(
-                "Process %{customdata[1]}<br>"
-                "s - s1 = %{x:.4f} kJ/(kg K)<br>"
+                tr(
+                    "过程 %{customdata[1]}<br>",
+                    "Process %{customdata[1]}<br>",
+                    language=language,
+                )
+                + "s - s1 = %{x:.4f} kJ/(kg K)<br>"
                 "T = %{y:.1f} K<br>P = %{customdata[0]:.2f} kPa"
                 "<extra>%{fullData.name}</extra>"
             ),
@@ -966,7 +1252,13 @@ def _plotly_path_traces(
 
 
 def _plot_matplotlib_ts(
-    axis, data, *, name: str, color: str, linestyle: str
+    axis,
+    data,
+    *,
+    name: str,
+    color: str,
+    linestyle: str,
+    language: str = "en",
 ) -> None:
     """Render each actual/ideal cycle as exactly one publication line."""
 
@@ -992,13 +1284,15 @@ def _plot_matplotlib_ts(
             state_x,
             state_y,
             s=26,
-            marker="o" if name == "Actual" else "s",
+            marker="o"
+            if name == tr("实际", "Actual", language=language)
+            else "s",
             facecolor="white",
             edgecolor=color,
             linewidth=1.1,
             zorder=4,
         )
-        if name == "Actual":
+        if name == tr("实际", "Actual", language=language):
             for x_value, y_value, label in zip(
                 state_x, state_y, states["state_label"], strict=True
             ):
@@ -1025,7 +1319,7 @@ def _plot_matplotlib_ts(
         color=color,
         linestyle=linestyle,
         linewidth=1.7,
-        marker="o" if name == "Actual" else "s",
+        marker="o" if name == tr("实际", "Actual", language=language) else "s",
         markersize=4.2,
         markerfacecolor="white",
         label=name,
@@ -1035,11 +1329,17 @@ def _plot_matplotlib_ts(
 _matplotlib_ts_diagram_base = matplotlib_ts_diagram
 
 
-def matplotlib_ts_diagram(actual, ideal) -> Figure:
+def matplotlib_ts_diagram(actual, ideal, *, language: str = "en") -> Figure:
     """Apply the shared scientific unit convention to the paper T-s chart."""
 
-    figure = _matplotlib_ts_diagram_base(actual, ideal)
+    figure = _matplotlib_ts_diagram_base(actual, ideal, language=language)
     figure.axes[0].set_xlabel(
-        "Relative entropy, s - s1 [kJ/(kg" + chr(183) + "K)]"
+        tr(
+            "相对熵 s - s1 [kJ/(kg",
+            "Relative entropy, s - s1 [kJ/(kg",
+            language=language,
+        )
+        + chr(183)
+        + "K)]"
     )
-    return figure
+    return apply_paper_fonts(figure)

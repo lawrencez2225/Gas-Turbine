@@ -33,6 +33,172 @@ _AXIS_UNITS = {
     "turbine_inlet_temperature_k": "K",
 }
 
+_DISPLAY_LABELS = {
+    "station": ("站位", "Station"),
+    "kind": ("参数类型", "State type"),
+    "temperature_K": ("温度 / K", "Temperature / K"),
+    "pressure_kPa": ("压力 / kPa", "Pressure / kPa"),
+    "enthalpy_kJ_per_kg": ("比焓 / (kJ/kg)", "Specific enthalpy / (kJ/kg)"),
+    "entropy_kJ_per_kg_K": (
+        "比熵 / (kJ/(kg·K))",
+        "Specific entropy / (kJ/(kg·K))",
+    ),
+    "density_kg_per_m3": ("密度 / (kg/m³)", "Density / (kg/m³)"),
+    "speed_of_sound_m_per_s": ("声速 / (m/s)", "Speed of sound / (m/s)"),
+    "cp_kJ_per_kg_K": ("cp / (kJ/(kg·K))", "cp / (kJ/(kg·K))"),
+    "cv_kJ_per_kg_K": ("cv / (kJ/(kg·K))", "cv / (kJ/(kg·K))"),
+    "gamma_dimensionless": ("比热比 γ", "Specific-heat ratio γ"),
+    "spool": ("转子", "Spool"),
+    "compressor_or_fan_demand_MW": (
+        "压气机/风扇需功 / MW",
+        "Compressor/fan demand / MW",
+    ),
+    "turbine_gas_power_MW": ("涡轮气体功率 / MW", "Turbine gas power / MW"),
+    "delivered_shaft_power_MW": (
+        "轴输出功率 / MW",
+        "Delivered shaft power / MW",
+    ),
+    "mechanical_loss_MW": ("机械损失 / MW", "Mechanical loss / MW"),
+    "residual_power_MW": ("功率残差 / MW", "Power residual / MW"),
+    "relative_residual_dimensionless": ("相对残差", "Relative residual"),
+    "nozzle": ("喷管", "Nozzle"),
+    "mass_flow_kg_per_s": ("质量流量 / (kg/s)", "Mass flow rate / (kg/s)"),
+    "efficiency_dimensionless": ("效率", "Efficiency"),
+    "choked": ("堵塞状态", "Choked"),
+    "inlet_pressure_kPa": (
+        "进口总压 / kPa",
+        "Inlet stagnation pressure / kPa",
+    ),
+    "critical_pressure_kPa": (
+        "临界静压 / kPa",
+        "Critical static pressure / kPa",
+    ),
+    "exit_pressure_kPa": ("出口静压 / kPa", "Exit static pressure / kPa"),
+    "exit_velocity_m_per_s": ("出口速度 / (m/s)", "Exit velocity / (m/s)"),
+    "exit_mach_number_dimensionless": ("出口 Mach 数", "Exit Mach number"),
+    "exit_area_m2": ("出口面积 / m²", "Exit area / m²"),
+    "gross_momentum_thrust_kN": (
+        "总动量推力 / kN",
+        "Gross momentum thrust / kN",
+    ),
+    "pressure_thrust_kN": ("压力推力 / kN", "Pressure thrust / kN"),
+    "gross_thrust_kN": ("总推力 / kN", "Gross thrust / kN"),
+    "issues": ("诊断代码", "Diagnostic codes"),
+    "component": ("分项", "Component"),
+    "role": ("项目类型", "Role"),
+    "value_kN": ("推力 / kN", "Thrust / kN"),
+    "metric": ("物理量", "Quantity"),
+    "value": ("数值", "Value"),
+    "unit": ("单位", "Unit"),
+    "note": ("说明", "Note"),
+    "species": ("组分", "Species"),
+    "mole_fraction_mol_per_mol": ("摩尔分数", "Mole fraction"),
+    "mass_fraction_kg_per_kg": ("质量分数", "Mass fraction"),
+    "mole_percent": ("摩尔百分比 / %", "Mole percentage / %"),
+    "mass_percent": ("质量百分比 / %", "Mass percentage / %"),
+    "residence_time_s": ("平均停留时间 / s", "Mean residence time / s"),
+    "primary_air_fraction_kg_per_kg": (
+        "主燃区空气比例",
+        "Primary-zone air fraction",
+    ),
+    "primary_temperature_K": (
+        "主燃区温度 / K",
+        "Primary-zone temperature / K",
+    ),
+    "diluted_temperature_K": ("掺混后温度 / K", "Diluted temperature / K"),
+    "heat_release_rate_W_per_m3": (
+        "体积放热率 / (W/m³)",
+        "Volumetric heat release / (W/m³)",
+    ),
+    "reaction_heat_W_per_m3_json": (
+        "各反应放热率 / (W/m³), JSON",
+        "Reaction heat rates / (W/m³), JSON",
+    ),
+    "map_kind": ("参数图类型", "Map kind"),
+    "x_name": ("横轴参数", "x quantity"),
+    "x_unit": ("横轴单位", "x unit"),
+    "x_value": ("横轴数值", "x value"),
+    "y_name": ("纵轴参数", "y quantity"),
+    "y_unit": ("纵轴单位", "y unit"),
+    "y_value": ("纵轴数值", "y value"),
+    "valid": ("有效", "Valid"),
+    "issue_mask": ("无效点", "Invalid point"),
+    "point_issues": ("工况诊断代码", "Point diagnostic codes"),
+    "issue_counts_json": ("诊断计数 JSON", "Diagnostic counts (JSON)"),
+    "net_thrust_kN": ("净推力 / kN", "Net thrust / kN"),
+    "specific_thrust_N_per_kg_per_s": (
+        "比推力（总进口空气）/ (N/(kg/s))",
+        "Specific thrust (total inlet air) / (N/(kg/s))",
+    ),
+    "tsfc_kg_per_kN_h": ("推力耗油率 / (kg/(kN·h))", "TSFC / (kg/(kN·h))"),
+}
+
+_DISPLAY_VALUES = {
+    "total": ("总参数", "Stagnation (total)"),
+    "static": ("静参数", "Static"),
+    "core": ("核心流", "Core"),
+    "bypass": ("涵道流", "Bypass"),
+    "high": ("高压转子", "High-pressure spool"),
+    "low": ("低压转子", "Low-pressure spool"),
+    "contribution": ("贡献项", "Contribution"),
+    "core_momentum_thrust": ("核心流动量推力", "Core momentum thrust"),
+    "bypass_momentum_thrust": ("涵道流动量推力", "Bypass momentum thrust"),
+    "pressure_thrust": ("压力推力", "Pressure thrust"),
+    "ram_drag": ("冲压阻力", "Ram drag"),
+    "net_thrust": ("净推力", "Net thrust"),
+    "fuel_air_ratio": ("燃油空气比", "Fuel-air ratio"),
+    "fuel_mass_flow": ("燃油质量流量", "Fuel mass flow rate"),
+    "specific_thrust": (
+        "比推力（总进口空气基准）",
+        "Specific thrust (total inlet airflow basis)",
+    ),
+    "tsfc": ("推力耗油率", "Thrust-specific fuel consumption"),
+    "jet_power": ("喷流功率", "Jet power"),
+    "fuel_chemical_power": ("燃油化学功率", "Fuel chemical power"),
+    "propulsive_power": ("推进功率", "Propulsive power"),
+    "thermal_efficiency": ("热效率", "Thermal efficiency"),
+    "propulsive_efficiency": ("推进效率", "Propulsive efficiency"),
+    "overall_efficiency": ("总效率", "Overall efficiency"),
+    "high_spool_relative_residual": (
+        "高压转子相对残差",
+        "High-pressure spool relative residual",
+    ),
+    "low_spool_relative_residual": (
+        "低压转子相对残差",
+        "Low-pressure spool relative residual",
+    ),
+    "actual_overall_pressure_ratio": (
+        "实际总压比",
+        "Actual overall pressure ratio",
+    ),
+}
+
+
+def localized_table(frame: pd.DataFrame, language: str) -> pd.DataFrame:
+    """Localize a display copy; CSV schemas and numerical values stay fixed."""
+
+    if language not in ("zh", "en"):
+        raise ValueError("language must be 'zh' or 'en'")
+    index = 0 if language == "zh" else 1
+    display = frame.copy(deep=True)
+    for column in ("kind", "spool", "nozzle", "component", "metric"):
+        if column in display:
+            display[column] = display[column].map(
+                lambda value: _DISPLAY_VALUES.get(value, (value, value))[index]
+            )
+    if "role" in display:
+        display["role"] = display["role"].replace(
+            {
+                "contribution": ("贡献项", "Contribution")[index],
+                "total": ("合计", "Total")[index],
+            }
+        )
+    return display.rename(
+        columns={
+            name: labels[index] for name, labels in _DISPLAY_LABELS.items()
+        }
+    )
+
 
 def _require(result: TurbofanResult, *names: str) -> None:
     missing = [name for name in names if getattr(result, name) is None]
@@ -55,7 +221,7 @@ def _without_unsupported_nox(
 
 
 def _ordered_species(
-    *compositions: Iterable[tuple[str, float]]
+    *compositions: Iterable[tuple[str, float]],
 ) -> tuple[str, ...]:
     names: list[str] = []
     for composition in compositions:

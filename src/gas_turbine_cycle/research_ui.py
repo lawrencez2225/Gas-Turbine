@@ -12,6 +12,7 @@ from .cases import (
     parse_case,
 )
 from .exports import csv_bytes
+from .i18n import get_language, tr
 from .verification import SOURCES, run_benchmarks
 
 MECHANISM_LABELS = {
@@ -97,12 +98,16 @@ def apply_case_to_state(case, state):
 
 
 def case_import_sidebar():
-    with st.sidebar.expander("恢复已保存算例"):
+    with st.sidebar.expander(tr("恢复已保存算例", "Restore saved case")):
         upload = st.file_uploader(
-            "选择算例 JSON", type=["json"], key="tf_case_upload"
+            tr("选择算例 JSON", "Select case JSON"),
+            type=["json"],
+            key="tf_case_upload",
         )
         if st.button(
-            "应用算例参数", disabled=upload is None, key="tf_apply_case"
+            tr("应用算例参数", "Apply case parameters"),
+            disabled=upload is None,
+            key="tf_apply_case",
         ):
             try:
                 case, record = parse_case(upload.getvalue())
@@ -114,18 +119,30 @@ def case_import_sidebar():
                     else None
                 )
                 apply_case_to_state(case, st.session_state)
-                st.session_state["tf_case_import_notice"] = (
-                    "参数已恢复，将使用当前代码重新计算；历史版本信息仅作追溯。"
-                    + (
-                        "注意：本地机理与保存时不同。"
-                        if previous and previous != current["sha256"]
-                        else ""
-                    )
+                st.session_state["tf_case_import_notice"] = bool(
+                    previous and previous != current["sha256"]
                 )
             except (ValueError, OSError) as error:
-                st.error(f"算例未加载：{error}")
+                st.error(
+                    tr("算例未加载：", "Case was not loaded: ") + str(error)
+                )
         if "tf_case_import_notice" in st.session_state:
-            st.caption(st.session_state["tf_case_import_notice"])
+            st.caption(
+                tr(
+                    "参数已恢复，将使用当前代码重新计算；历史版本信息仅作追溯。",
+                    "Parameters restored and recalculated with current code; "
+                    "historical version details are retained for "
+                    "traceability only.",
+                )
+            )
+            if st.session_state["tf_case_import_notice"]:
+                st.caption(
+                    tr(
+                        "注意：本地机理与保存时不同。",
+                        "Note: the local mechanism differs from the "
+                        "saved version.",
+                    )
+                )
 
 
 def current_case(inputs, mechanism):
@@ -148,18 +165,26 @@ def current_case(inputs, mechanism):
 
 
 def case_export_panel(inputs, mechanism, tables, prepared=None):
-    st.subheader("可复现算例")
+    st.subheader(tr("可复现算例", "Reproducible case"))
+    if "tf_case_label" not in st.session_state:
+        st.session_state["tf_case_label"] = tr("未命名算例", "Untitled case")
     st.text_input(
-        "算例名称", value="未命名算例", max_chars=100, key="tf_case_label"
+        tr("算例名称", "Case name"), max_chars=100, key="tf_case_label"
     )
     case = current_case(inputs, mechanism)
     raw = case_bytes(case)
     st.caption(
-        "JSON 恢复全部输入与研究设置；ZIP 同时保存结果表、版本和机理指纹。"
-        "导入后重新计算，不信任历史结果。"
+        tr(
+            "JSON 恢复全部输入与研究设置；ZIP 同时保存结果表、版本和机理指纹。"
+            "导入后重新计算，不信任历史结果。",
+            "JSON restores all inputs and study settings. The ZIP bundle also "
+            "includes result tables, software versions and the mechanism "
+            "fingerprint. Imported cases are recalculated, "
+            "not loaded as trusted results.",
+        )
     )
     st.download_button(
-        "保存算例 JSON",
+        tr("保存算例 JSON", "Save case JSON"),
         raw,
         "turbofan_case.json",
         "application/json",
@@ -179,7 +204,7 @@ def case_export_panel(inputs, mechanism, tables, prepared=None):
         figures,
     )
     st.download_button(
-        "保存研究资料包 ZIP",
+        tr("保存研究资料包 ZIP", "Save research bundle ZIP"),
         archive,
         "turbofan_research.zip",
         "application/zip",
@@ -188,9 +213,9 @@ def case_export_panel(inputs, mechanism, tables, prepared=None):
 
 
 def comparison_panel(solver):
-    st.subheader("算例对比")
+    st.subheader(tr("算例对比", "Case comparison"))
     uploads = st.file_uploader(
-        "选择 2–6 个算例 JSON",
+        tr("选择 2–6 个算例 JSON", "Select 2–6 case JSON files"),
         type=["json"],
         accept_multiple_files=True,
         key="tf_compare_upload",
@@ -199,12 +224,17 @@ def comparison_panel(solver):
     if st.session_state.get("tf_compare_signature") != signature:
         st.session_state.pop("tf_compare_table", None)
     if st.button(
-        "重新计算并对比",
+        tr("重新计算并对比", "Recalculate and compare"),
         disabled=not 2 <= len(uploads) <= 6,
         key="tf_compare_cases",
     ):
         rows = []
-        with st.spinner("正在用当前版本重算各算例…"):
+        with st.spinner(
+            tr(
+                "正在用当前版本重算各算例…",
+                "Recalculating each case with the current version…",
+            )
+        ):
             for upload in uploads:
                 try:
                     case, _ = parse_case(upload.getvalue())
@@ -238,36 +268,75 @@ def comparison_panel(solver):
         st.session_state["tf_compare_signature"] = signature
     if "tf_compare_table" in st.session_state:
         table = st.session_state["tf_compare_table"]
-        st.dataframe(table, hide_index=True)
+        display = table.copy()
+        if get_language() == "en":
+            display = display.rename(
+                columns={
+                    "算例": "Case",
+                    "机理": "Mechanism",
+                    "高度_m": "Altitude / m",
+                    "TIT_K": "TET / K",
+                    "状态": "Status",
+                    "净推力_kN": "Net thrust / kN",
+                    "总效率": "Overall efficiency",
+                    "TSFC_kg_kN_h": "TSFC / (kg/(kN·h))",
+                }
+            )
+            if "Status" in display:
+                display["Status"] = display["Status"].replace(
+                    {"有效": "Valid"}
+                )
+        st.dataframe(display, hide_index=True)
         st.download_button(
-            "下载对比 CSV", csv_bytes(table), "case_comparison.csv", "text/csv"
+            tr("下载对比 CSV", "Download comparison CSV"),
+            csv_bytes(table),
+            "case_comparison.csv",
+            "text/csv",
+            key="tf_download_comparison",
         )
 
 
 def verification_panel():
-    st.subheader("独立解析基准")
+    st.subheader(tr("独立解析基准", "Independent analytical benchmarks"))
     st.info(
-        "这是数值实现验证，不是真实发动机实验验证。基准采用定比热、"
-        "简化热加入和理想喷管；不验证 Cantera 机理或排放预测精度。"
+        tr(
+            "这是数值实现验证，不是真实发动机实验验证。基准采用定比热、"
+            "简化热加入和理想喷管；不验证 Cantera 机理或排放预测精度。",
+            "This is numerical verification, not experimental validation "
+            "against a real engine. Benchmarks use constant specific heats, "
+            "simplified heat addition and ideal nozzles. They do not validate "
+            "Cantera mechanisms or emissions-prediction accuracy.",
+        )
     )
     st.caption(
-        "3 个工况、75 项对照；绝对容差 = 1e−8 + 1e−7 × |参考值|。"
-        "参考路径不调用发动机部件求解器。"
+        tr(
+            "3 个工况、75 项对照；绝对容差 = 1e−8 + 1e−7 × |参考值|。"
+            "参考路径不调用发动机部件求解器。",
+            "Three cases, 75 comparisons; absolute tolerance = "
+            "1e−8 + 1e−7 × |reference value|. The independent reference "
+            "calculation does not call the engine component solvers.",
+        )
     )
-    if st.button("运行标准工况验证", key="tf_verify"):
+    if st.button(
+        tr("运行标准工况验证", "Run benchmark verification"), key="tf_verify"
+    ):
         st.session_state["tf_verification"] = run_benchmarks()
     if "tf_verification" in st.session_state:
         frame = st.session_state["tf_verification"]
         passed = int(frame.passed.sum())
         (st.success if passed == len(frame) else st.error)(
-            f"通过 {passed} / {len(frame)} 项"
+            tr(
+                f"通过 {passed} / {len(frame)} 项",
+                f"Passed {passed} / {len(frame)} checks",
+            )
         )
         st.dataframe(frame, hide_index=True)
         st.download_button(
-            "下载验证报告 CSV",
+            tr("下载验证报告 CSV", "Download verification report CSV"),
             csv_bytes(frame),
             "analytic_verification.csv",
             "text/csv",
+            key="tf_download_verification",
         )
     for title, url in SOURCES.items():
         st.markdown(f"[{title}]({url})")

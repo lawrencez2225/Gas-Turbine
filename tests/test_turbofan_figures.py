@@ -272,7 +272,7 @@ def test_plotly_map_preserves_invalid_cells_as_nan(map_data) -> None:
     assert np.isnan(values[0, 1])
     assert figure.layout.xaxis.title.text.startswith("Overall pressure ratio")
     assert figure.layout.yaxis.title.text.startswith(
-        "Turbine inlet temperature"
+        "Turbine entry temperature"
     )
 
 
@@ -315,3 +315,85 @@ def test_figures_module_does_not_solve_physics() -> None:
 
     assert "solve_turbofan" not in source
     assert "solve_finite_rate" not in source
+
+
+@pytest.mark.parametrize(
+    "render, fixture_name",
+    (
+        (plotly_station_conditions, "solved_result"),
+        (plotly_thrust_waterfall, "solved_result"),
+        (plotly_nozzle_operating_points, "solved_result"),
+        (plotly_spool_power, "solved_result"),
+        (plotly_equilibrium_species, "combustion_result"),
+        (plotly_finite_rate, "finite_rate_result"),
+        (plotly_turbofan_map, "map_data"),
+    ),
+)
+def test_turbofan_plotly_language_preserves_numerical_results(
+    render, fixture_name, request
+) -> None:
+    result = request.getfixturevalue(fixture_name)
+    english = render(result, language="en")
+    chinese = render(result, language="zh")
+    assert english.layout.title.text != chinese.layout.title.text
+    assert len(english.data) == len(chinese.data)
+    for english_trace, chinese_trace in zip(
+        english.data, chinese.data, strict=True
+    ):
+        if english_trace.type == "sankey":
+            np.testing.assert_array_equal(
+                english_trace.link.value, chinese_trace.link.value
+            )
+        else:
+            for coordinate in ("y", "z"):
+                english_values = getattr(english_trace, coordinate, None)
+                chinese_values = getattr(chinese_trace, coordinate, None)
+                if english_values is not None:
+                    np.testing.assert_array_equal(
+                        english_values, chinese_values
+                    )
+
+
+@pytest.mark.parametrize(
+    "render, fixture_name",
+    (
+        (matplotlib_station_conditions, "solved_result"),
+        (matplotlib_thrust_breakdown, "solved_result"),
+        (matplotlib_spool_balance, "solved_result"),
+        (matplotlib_equilibrium_species, "combustion_result"),
+        (matplotlib_turbofan_map, "map_data"),
+    ),
+)
+def test_turbofan_paper_language_preserves_plotted_values(
+    render, fixture_name, request
+) -> None:
+    result = request.getfixturevalue(fixture_name)
+    english = render(result, language="en")
+    chinese = render(result, language="zh")
+    try:
+        assert english.axes[0].get_title() != chinese.axes[0].get_title()
+        assert len(english.axes) == len(chinese.axes)
+        for english_axis, chinese_axis in zip(
+            english.axes, chinese.axes, strict=True
+        ):
+            for english_line, chinese_line in zip(
+                english_axis.lines, chinese_axis.lines, strict=True
+            ):
+                np.testing.assert_array_equal(
+                    english_line.get_ydata(), chinese_line.get_ydata()
+                )
+            for english_bar, chinese_bar in zip(
+                english_axis.patches, chinese_axis.patches, strict=True
+            ):
+                assert english_bar.get_height() == chinese_bar.get_height()
+            for english_mesh, chinese_mesh in zip(
+                english_axis.collections,
+                chinese_axis.collections,
+                strict=True,
+            ):
+                np.testing.assert_array_equal(
+                    english_mesh.get_array(), chinese_mesh.get_array()
+                )
+    finally:
+        plt.close(english)
+        plt.close(chinese)
