@@ -132,39 +132,6 @@ def _issue_text(result: CycleResult) -> str:
 
 def render_cycle_dashboard() -> None:
     """Render the existing air-cycle analysis without changing its solver."""
-    st.markdown(
-        """
-        <style>
-        [data-testid="stMetric"] {
-            background: linear-gradient(145deg, #ffffff 0%, #f3f7fa 100%);
-            border: 1px solid #d8e2ea;
-            border-radius: 10px;
-            padding: 0.8rem 1rem;
-        }
-        [data-testid="stMetricLabel"] { color: #415466; }
-        [data-testid="stMetricValue"] {
-            color: #12344d;
-            font-size: 1.4rem;
-        }
-        [data-testid="stMetricValue"] > div {
-            white-space: normal;
-            overflow: visible;
-            text-overflow: clip;
-            overflow-wrap: anywhere;
-        }
-        .model-badge {
-            border-left: 4px solid #0072b2;
-            background: #edf5fa;
-            padding: 0.75rem 0.9rem;
-            margin: 0.35rem 0 1rem 0;
-            color: #223647;
-        }
-        .small-note { color: #607483; font-size: 0.88rem; }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
     with st.sidebar:
         st.header("\u5de5\u51b5\u53c2\u6570")
         with st.form("cycle_inputs", border=False):
@@ -267,11 +234,13 @@ def render_cycle_dashboard() -> None:
         "\u5b9e\u9645\u70ed\u6548\u7387",
         f"{actual.thermal_efficiency:.2%}",
         f"\u7406\u60f3 {ideal.thermal_efficiency:.2%}",
+        delta_color="off",
     )
     metric_columns[1].metric(
         "\u6bd4\u51c0\u529f",
         f"{actual.net_work_j_per_kg / 1000:.1f} kJ/kg",
         f"\u7406\u60f3 {ideal.net_work_j_per_kg / 1000:.1f}",
+        delta_color="off",
     )
     metric_columns[2].metric(
         "\u538b\u6c14\u673a\u8017\u529f",

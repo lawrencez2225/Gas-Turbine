@@ -11,6 +11,18 @@ import plotly.graph_objects as go
 from matplotlib.figure import Figure
 from plotly.subplots import make_subplots
 
+from .plot_style import (
+    BLUE,
+    GRID,
+    INK,
+    NEUTRAL,
+    ORANGE,
+    PAPER_RC,
+    PAPER_SCALES,
+    PLOTLY_FONT,
+    PLOTLY_SCALES,
+    TEAL,
+)
 from .turbofan_models import (
     STATION_ORDER,
     CombustionResult,
@@ -20,45 +32,22 @@ from .turbofan_models import (
     TurbofanResult,
 )
 
-BLUE = "#1F5A94"
-ORANGE = "#D97706"
-TEAL = "#0F766E"
-RED = "#B42318"
-INK = "#1F2933"
-GRID = "#D9E0E7"
-NEUTRAL = "#8A96A3"
+RED = ORANGE
 
 _NOX_FAMILY = frozenset({"NO", "NO2", "N2O", "NOX"})
 _MAJOR_SPECIES_THRESHOLD = 1.0e-3
 _CORE_STATION_PATH = ("0", "2", "13", "25", "3", "4", "45", "5", "7", "8")
 _BYPASS_STATION_PATH = ("13", "17", "18")
-_PAPER_RC = {
-    "font.family": "DejaVu Sans",
-    "font.size": 9.0,
-    "axes.titlesize": 10.5,
-    "axes.labelsize": 9.5,
-    "axes.edgecolor": INK,
-    "axes.linewidth": 0.8,
-    "axes.grid": True,
-    "grid.color": GRID,
-    "grid.linewidth": 0.6,
-    "grid.alpha": 0.9,
-    "legend.frameon": False,
-    "legend.fontsize": 8.5,
-    "xtick.direction": "in",
-    "ytick.direction": "in",
-    "figure.facecolor": "white",
-    "savefig.facecolor": "white",
-}
+_PAPER_RC = PAPER_RC
 
 _MAP_METRICS = {
-    "net_thrust_kn": ("Net thrust", "kN", "Viridis"),
+    "net_thrust_kn": ("Net thrust", "kN", "blue"),
     "specific_thrust_n_per_kg_s": (
         "Specific thrust",
         "N/(kg/s)",
-        "Cividis",
+        "teal",
     ),
-    "tsfc_kg_per_kn_h": ("TSFC", "kg/(kN h)", "Magma_r"),
+    "tsfc_kg_per_kn_h": ("TSFC", "kg/(kN h)", "amber"),
 }
 
 _AXIS_LABELS = {
@@ -99,7 +88,7 @@ def _style_plotly(
         template="plotly_white",
         paper_bgcolor="white",
         plot_bgcolor="white",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 13},
+        font={"family": PLOTLY_FONT, "color": INK, "size": 13},
         legend={
             "orientation": "h",
             "y": 1.03,
@@ -245,8 +234,8 @@ def plotly_thrust_waterfall(result: TurbofanResult) -> go.Figure:
             textposition="outside",
             connector={"line": {"color": NEUTRAL, "width": 1.0}},
             increasing={"marker": {"color": BLUE}},
-            decreasing={"marker": {"color": NEUTRAL}},
-            totals={"marker": {"color": ORANGE}},
+            decreasing={"marker": {"color": ORANGE}},
+            totals={"marker": {"color": NEUTRAL}},
             hovertemplate="%{x}<br>%{y:.3f} kN<extra></extra>",
         )
     )
@@ -404,10 +393,10 @@ def plotly_spool_power(result: TurbofanResult) -> go.Figure:
                 "target": (1, 2, 4, 5),
                 "value": (high_delivered, high_loss, low_delivered, low_loss),
                 "color": (
-                    "rgba(31,90,148,0.48)",
-                    "rgba(138,150,163,0.45)",
-                    "rgba(15,118,110,0.48)",
-                    "rgba(138,150,163,0.45)",
+                    "rgba(0,113,227,0.35)",
+                    "rgba(134,134,139,0.30)",
+                    "rgba(8,127,140,0.35)",
+                    "rgba(134,134,139,0.30)",
                 ),
                 "hovertemplate": "%{value:.3f} MW<extra></extra>",
             },
@@ -660,7 +649,7 @@ def plotly_turbofan_map(
             x=np.asarray(map_data.x_values, dtype=float),
             y=np.asarray(map_data.y_values, dtype=float),
             z=values,
-            colorscale=colorscale,
+            colorscale=PLOTLY_SCALES[colorscale],
             connectgaps=False,
             hoverongaps=False,
             contours={
@@ -880,11 +869,7 @@ def matplotlib_turbofan_map(
     """Create a publication-ready masked turbofan parametric map."""
     values = np.ma.masked_invalid(_map_values(map_data, metric))
     title, unit, colorscale = _MAP_METRICS[metric]
-    color_map = {
-        "Viridis": "viridis",
-        "Cividis": "cividis",
-        "Magma_r": "magma_r",
-    }[colorscale]
+    color_map = PAPER_SCALES[colorscale]
     figure, axis = _paper_subplots(figsize=(6.8, 4.6))
     mesh = axis.pcolormesh(
         np.asarray(map_data.x_values, dtype=float),

@@ -537,11 +537,6 @@ def _issues_text(issues: tuple[str, ...]) -> str:
 
 
 def render_turbofan_dashboard() -> None:
-    st.markdown(
-        '<style>[data-testid="stMetricValue"] {font-size: clamp(1.1rem, 2.2vw,'
-        " 2rem);}</style>",
-        unsafe_allow_html=True,
-    )
     case_import_sidebar()
     inputs, mechanism_choice = _render_sidebar_inputs()
     old_scan = st.session_state.get("tf_scan_signature")
@@ -551,12 +546,13 @@ def render_turbofan_dashboard() -> None:
         job = st.session_state.get("tf_scan_job")
         if job is not None:
             job.cancel()
-    _render_dashboard_assumptions(inputs)
     st.title("双转子分排涡扇推进与燃烧分析")
     st.caption(
         "变比热物性 · 双转子功率匹配 · 双收敛喷管 · "
         "Cantera 燃烧化学 · 安装后完全离线"
     )
+    with st.expander("模型假设与适用范围"):
+        _render_dashboard_assumptions(inputs)
     try:
         with st.spinner("正在求解涡扇设计点…"):
             result = _cached_turbofan(inputs, mechanism_choice)
@@ -573,15 +569,14 @@ def render_turbofan_dashboard() -> None:
     assert result.thrust is not None
     metric_columns = st.columns(3) + st.columns(3)
     metric_columns[0].metric(
-        "净推力", f"{result.thrust.net_thrust_n / 1000:.2f}"
+        "净推力", f"{result.thrust.net_thrust_n / 1000:.2f} kN"
     )
-    metric_columns[0].caption("kN")
     metric_columns[1].metric(
-        "比推力", f"{result.metrics.specific_thrust_n_per_kg_s:.2f}"
+        "比推力", f"{result.metrics.specific_thrust_n_per_kg_s:.2f} N/(kg/s)"
     )
-    metric_columns[1].caption("N/(kg/s)")
-    metric_columns[2].metric("TSFC", f"{result.metrics.tsfc_kg_per_kn_h:.2f}")
-    metric_columns[2].caption("kg/(kN·h)")
+    metric_columns[2].metric(
+        "TSFC", f"{result.metrics.tsfc_kg_per_kn_h:.2f} kg/(kN·h)"
+    )
     metric_columns[3].metric(
         "燃油空气比", f"{result.metrics.fuel_air_ratio:.5f}"
     )

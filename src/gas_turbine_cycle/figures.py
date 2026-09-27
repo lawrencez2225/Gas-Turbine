@@ -10,10 +10,18 @@ import plotly.graph_objects as go
 from matplotlib.figure import Figure
 from plotly.subplots import make_subplots
 
-BLUE = "#1F5A94"
-ORANGE = "#D97706"
-INK = "#1F2933"
-GRID = "#D9E0E7"
+from .plot_style import (
+    BLUE,
+    BLUE_SCALE,
+    GRID,
+    INK,
+    NEUTRAL,
+    ORANGE,
+    PAPER_RC,
+    PAPER_SCALES,
+    PLOTLY_FONT,
+    TEAL_SCALE,
+)
 
 
 class _StateLike(Protocol):
@@ -117,7 +125,7 @@ def plotly_sweep(
     if selected_pressure_ratio is not None:
         figure.add_vline(
             x=float(selected_pressure_ratio),
-            line={"color": "#5B6573", "width": 1.2, "dash": "dot"},
+            line={"color": NEUTRAL, "width": 1.2, "dash": "dot"},
             annotation_text="Selected",
             annotation_position="top right",
         )
@@ -140,7 +148,9 @@ def plotly_sweep(
             "xanchor": "left",
         },
         template="plotly_white",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 13},
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        font={"family": PLOTLY_FONT, "color": INK, "size": 13},
         legend={
             "orientation": "h",
             "y": 1.04,
@@ -256,7 +266,7 @@ def plotly_heatmaps(
             y=temperatures,
             z=efficiency,
             name="Efficiency",
-            colorscale="Viridis",
+            colorscale=BLUE_SCALE,
             contours=contour_style,
             colorbar={"title": {"text": "%"}, "x": 0.43, "len": 0.82},
             hovertemplate=(
@@ -273,7 +283,7 @@ def plotly_heatmaps(
             y=temperatures,
             z=net_work,
             name="Net work",
-            colorscale="Cividis",
+            colorscale=TEAL_SCALE,
             contours=contour_style,
             colorbar={"title": {"text": "kJ/kg"}, "x": 1.0, "len": 0.82},
             hovertemplate=(
@@ -365,8 +375,8 @@ def plotly_heatmaps(
         },
         template="plotly_white",
         paper_bgcolor="white",
-        plot_bgcolor="#E8ECEF",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 12},
+        plot_bgcolor="white",
+        font={"family": PLOTLY_FONT, "color": INK, "size": 12},
         legend={
             "orientation": "h",
             "y": 1.04,
@@ -414,7 +424,7 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "y": [0.50, 0.24, 0.76],
             "pad": 22,
             "thickness": 18,
-            "color": [ORANGE, BLUE, "#A7B0BA"],
+            "color": [ORANGE, BLUE, NEUTRAL],
             "line": {"color": INK, "width": 0.8},
             "customdata": [heat_input, net_work, heat_rejected],
             "hovertemplate": (
@@ -425,7 +435,7 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "source": [0, 0],
             "target": [1, 2],
             "value": [net_work, heat_rejected],
-            "color": ["rgba(31,90,148,0.48)", "rgba(167,176,186,0.55)"],
+            "color": ["rgba(0,113,227,0.35)", "rgba(134,134,139,0.30)"],
             "hovertemplate": "%{value:.2f} kJ/kg<extra></extra>",
         },
         name="Cycle balance",
@@ -439,7 +449,7 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "y": [0.50, 0.76, 0.24],
             "pad": 22,
             "thickness": 18,
-            "color": [ORANGE, "#A7B0BA", BLUE],
+            "color": [ORANGE, NEUTRAL, BLUE],
             "line": {"color": INK, "width": 0.8},
             "customdata": [turbine_work, compressor_work, net_work],
             "hovertemplate": (
@@ -450,7 +460,7 @@ def plotly_energy_sankeys(result) -> go.Figure:
             "source": [0, 0],
             "target": [1, 2],
             "value": [compressor_work, net_work],
-            "color": ["rgba(167,176,186,0.55)", "rgba(31,90,148,0.48)"],
+            "color": ["rgba(134,134,139,0.30)", "rgba(0,113,227,0.35)"],
             "hovertemplate": "%{value:.2f} kJ/kg<extra></extra>",
         },
         name="Shaft balance",
@@ -483,7 +493,9 @@ def plotly_energy_sankeys(result) -> go.Figure:
             },
         ],
         template="plotly_white",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 13},
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        font={"family": PLOTLY_FONT, "color": INK, "size": 13},
         margin={"l": 28, "r": 28, "t": 105, "b": 32},
         height=480,
     )
@@ -503,24 +515,7 @@ _PATH_COLUMNS = frozenset(
     }
 )
 _PROCESS_ORDER = ("1-2", "2-3", "3-4", "4-1")
-_PAPER_RC = {
-    "font.family": "DejaVu Sans",
-    "font.size": 9.0,
-    "axes.titlesize": 10.5,
-    "axes.labelsize": 9.5,
-    "axes.edgecolor": INK,
-    "axes.linewidth": 0.8,
-    "axes.grid": True,
-    "grid.color": GRID,
-    "grid.linewidth": 0.6,
-    "grid.alpha": 0.9,
-    "legend.frameon": False,
-    "legend.fontsize": 8.5,
-    "xtick.direction": "in",
-    "ytick.direction": "in",
-    "figure.facecolor": "white",
-    "savefig.facecolor": "white",
-}
+_PAPER_RC = PAPER_RC
 
 
 def _is_path_frame(value) -> bool:
@@ -620,7 +615,9 @@ def plotly_ts_diagram(actual, ideal) -> go.Figure:
         xaxis_title="Relative entropy, s - s1 [kJ/(kg K)]",
         yaxis_title="Temperature, T [K]",
         template="plotly_white",
-        font={"family": "Arial, sans-serif", "color": INK, "size": 13},
+        paper_bgcolor="white",
+        plot_bgcolor="white",
+        font={"family": PLOTLY_FONT, "color": INK, "size": 13},
         legend={
             "orientation": "h",
             "y": 1.02,
@@ -823,8 +820,14 @@ def matplotlib_heatmaps(performance_map) -> Figure:
     )
     figure, axes = _paper_subplots(1, 2, figsize=(10.2, 4.25), sharey=True)
     panels = (
-        (axes[0], efficiency, "viridis", "Thermal efficiency", "%"),
-        (axes[1], work, "cividis", "Net specific work", r"kJ kg$^{-1}$"),
+        (axes[0], efficiency, PAPER_SCALES["blue"], "Thermal efficiency", "%"),
+        (
+            axes[1],
+            work,
+            PAPER_SCALES["teal"],
+            "Net specific work",
+            r"kJ kg$^{-1}$",
+        ),
     )
     for axis, values, color_map, title, colorbar_label in panels:
         mesh = axis.pcolormesh(

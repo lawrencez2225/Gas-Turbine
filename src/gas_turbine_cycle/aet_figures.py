@@ -4,9 +4,31 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import plotly.graph_objects as go
 
-COLORS = ("#333333", "#0072B2", "#D55E00", "#009E73")
+from .plot_style import (
+    BLUE,
+    GRID,
+    INK,
+    ORANGE,
+    PAPER_RC,
+    PLOTLY_FONT,
+    PURPLE,
+    TEAL,
+)
+
+COLORS = (BLUE, ORANGE, TEAL, PURPLE)
 DASHES = ("solid", "dash", "dot", "dashdot")
 STYLES = ("-", "--", ":", "-.")
+
+
+def _series_color(name: str, index: int) -> str:
+    """Keep reference and recurring air-property series visually stable."""
+    if name.startswith("Ideal constant cp"):
+        return INK
+    if name.startswith("Lossy constant cp"):
+        return BLUE
+    if name.startswith("Lossy variable properties"):
+        return ORANGE
+    return COLORS[index % len(COLORS)]
 
 
 def interactive_lines(
@@ -26,7 +48,9 @@ def interactive_lines(
             mode="lines",
             connectgaps=False,
             line=dict(
-                color=COLORS[index % 4], dash=DASHES[index % 4], width=2.3
+                color=_series_color(name, index),
+                dash=DASHES[index % 4],
+                width=2.3,
             ),
             hovertemplate=(
                 f"{x}: %{{x:.3f}}<br>{name}: %{{y:.4g}}<extra></extra>"
@@ -35,17 +59,19 @@ def interactive_lines(
     fig.update_layout(
         title=title,
         template="plotly_white",
+        paper_bgcolor="white",
+        plot_bgcolor="white",
         height=460,
-        font=dict(family="Arial, sans-serif", size=14, color="#243746"),
+        font=dict(family=PLOTLY_FONT, size=14, color=INK),
         xaxis_title=x,
         yaxis_title=ylabel,
         hovermode="x unified",
         legend=dict(orientation="h", y=1.04, x=0),
         margin=dict(l=65, r=20, t=100, b=95 if note else 60),
     )
-    fig.update_xaxes(showline=True, linecolor="#243746", gridcolor="#E5E9ED")
+    fig.update_xaxes(showline=True, linecolor=INK, gridcolor=GRID)
     fig.update_yaxes(
-        showline=True, linecolor="#243746", gridcolor="#E5E9ED", zeroline=True
+        showline=True, linecolor=INK, gridcolor=GRID, zeroline=True
     )
     # Retain the requested scan domain when endpoint designs are infeasible.
     if frame[x].min() < frame[x].max():
@@ -74,7 +100,7 @@ def paper_lines(
 ):
     with plt.rc_context(
         {
-            "font.family": "DejaVu Sans",
+            **PAPER_RC,
             "font.size": 10,
             "axes.spines.top": False,
             "axes.spines.right": False,
@@ -89,14 +115,14 @@ def paper_lines(
                 frame[x],
                 frame[name],
                 label=name,
-                color=COLORS[index % 4],
+                color=_series_color(name, index),
                 linestyle=STYLES[index % 4],
                 linewidth=1.6,
             )
         ax.set(xlabel=x, ylabel=ylabel, title=title)
         if frame[x].min() < frame[x].max():
             ax.set_xlim(frame[x].min(), frame[x].max())
-        ax.grid(alpha=0.23, linewidth=0.6)
+        ax.grid(alpha=1.0, linewidth=0.6)
         ax.legend(frameon=False, fontsize=8)
         if note:
             fig.supxlabel(note, fontsize=8)

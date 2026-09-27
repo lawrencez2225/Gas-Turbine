@@ -6,6 +6,8 @@ import os
 
 import streamlit as st
 
+from gas_turbine_cycle.ui_theme import apply_dashboard_style
+
 MODEL_LABELS = (
     "变物性循环分析",
     "航空发动机简化模型",
@@ -19,6 +21,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+apply_dashboard_style()
 default_model = os.environ.get("GTCYCLE_MODEL", "cycle")
 default_index = (
     MODEL_KEYS.index(default_model) if default_model in MODEL_KEYS else 0
